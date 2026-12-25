@@ -74,6 +74,7 @@ struct ComposerView: View {
                 if missingTools.isEmpty { hero }
             }
             urlBar
+                .id(player.isTheater)   // hidden glass keeps stale accessibility frames; start fresh after the theater
                 .layoutPriority(2)
             if urlHasPlaylist && !YTDLP.isCollectionLink(trimmedURL) { playlistToggle }
             if let clipboardSuggestion, urlText.isEmpty { clipboardChip(clipboardSuggestion) }
@@ -208,7 +209,7 @@ struct ComposerView: View {
         HStack(spacing: 14) {
             Image(systemName: "arrow.down.app.fill")
                 .font(.title3)
-                .foregroundStyle(.white)
+                .tintedLabel()
                 .frame(width: 40, height: 40)
                 .glass(Circle(), tint: .blue.opacity(0.9))
             VStack(alignment: .leading, spacing: 2) {
@@ -623,7 +624,7 @@ struct ComposerView: View {
         return HStack(alignment: .top, spacing: 14) {
             Image(systemName: "shippingbox.fill")
                 .font(.title3)
-                .foregroundStyle(.white)
+                .tintedLabel()
                 .frame(width: 40, height: 40)
                 .glass(Circle(), tint: .orange.opacity(0.9))
             VStack(alignment: .leading, spacing: 8) {

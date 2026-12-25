@@ -5,6 +5,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var manager: DownloadManager?
     @MainActor static var settings: AppSettings?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Grabbit is designed for light mode only; this covers every window, menu and panel.
+        NSApp.appearance = NSAppearance(named: .aqua)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when launched via `swift run` (no bundle) so the window gets focus and a Dock icon.
         NSApp.setActivationPolicy(.regular)

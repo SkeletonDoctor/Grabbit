@@ -16,7 +16,6 @@ struct ContentView: View {
                 ComposerView(showQueue: $showQueue, stage: stage)
                     .opacity(player.isTheater ? 0 : 1)
                     .disabled(player.isTheater)
-                    .accessibilityHidden(player.isTheater)
                 if player.isTheater { TheaterControls().transition(.opacity) }
             }
             if showQueue {

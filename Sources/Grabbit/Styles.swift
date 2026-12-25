@@ -84,6 +84,21 @@ extension View {
     }
 }
 
+/// White on tinted glass, dark where the tint is missing: macOS drops it from glass in windows that
+/// aren't in front, which would leave white text on pale grey.
+private struct TintedLabel: ViewModifier {
+    let tinted: Bool
+    @Environment(\.controlActiveState) private var activeState
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(tinted && activeState != .inactive ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+    }
+}
+
+extension View {
+    func tintedLabel(_ tinted: Bool = true) -> some View { modifier(TintedLabel(tinted: tinted)) }
+}
+
 struct TintedGlassButtonStyle: ButtonStyle {
     var tint: Color
 
@@ -100,12 +115,13 @@ struct TintedGlassButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.body.weight(.semibold))
-                .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.6))
+                .tintedLabel(isEnabled)
+                .opacity(isEnabled ? 1 : 0.45)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .contentShape(Capsule())
                 .glass(Capsule(),
-                       tint: isEnabled ? tint.opacity(configuration.isPressed ? 1 : (hovering ? 0.9 : 0.8)) : Color.gray.opacity(0.35),
+                       tint: isEnabled ? tint.opacity(configuration.isPressed ? 1 : (hovering ? 0.9 : 0.8)) : nil,
                        interactive: isEnabled)
                 .shadow(color: isEnabled ? tint.opacity(hovering ? 0.45 : 0.3) : .clear, radius: hovering ? 12 : 8, y: 3)
                 .scaleEffect(configuration.isPressed ? 0.96 : 1)
@@ -196,7 +212,7 @@ struct GlassSegmented<Value: Hashable & Sendable>: View {
                     } label: {
                         Text(title(option))
                             .font(.callout.weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                            .tintedLabel(selected)
                             .lineLimit(1)
                             .fixedSize()
                             .padding(.horizontal, 14)
@@ -246,7 +262,7 @@ struct GlassChip: View {
                 Text(title)
             }
             .font(.callout.weight(.medium))
-            .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .tintedLabel(lit)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .contentShape(Capsule())
@@ -340,7 +356,6 @@ enum BackdropStyle: String, CaseIterable, Identifiable {
 /// The drift pauses while the window is in the background or Reduce Motion is on, so an idle
 /// window costs nothing.
 struct Backdrop: View {
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppSettings.self) private var settings
@@ -354,7 +369,7 @@ struct Backdrop: View {
                 TimelineView(.animation(minimumInterval: 1.0 / 15, paused: paused)) { timeline in
                     let t = timeline.date.timeIntervalSinceReferenceDate
                     MeshGradient(width: 3, height: 3, points: points(t), colors: colors(style))
-                        .opacity(scheme == .dark ? 0.5 : 0.4)
+                        .opacity(0.4)
                 }
             } else {
                 RadialGradient(colors: [style.palette[0].opacity(0.25), .clear], center: .topLeading, startRadius: 0, endRadius: 650)
@@ -366,7 +381,7 @@ struct Backdrop: View {
     }
 
     private func colors(_ style: BackdropStyle) -> [Color] {
-        let center = scheme == .dark ? Color(white: 0.1) : Color(white: 0.97)
+        let center = Color(white: 0.97)
         let p = style.palette
         return [p[0], p[1], p[2],
                 p[7], center, p[3],

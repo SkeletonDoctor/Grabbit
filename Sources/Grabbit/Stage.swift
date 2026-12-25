@@ -41,7 +41,6 @@ final class Stage {
 /// Fills the window with the artwork, or with the colorful backdrop while there is none.
 struct StageBackground: View {
     let stage: Stage
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
@@ -57,8 +56,7 @@ struct StageBackground: View {
                     }
                     .overlay {
                         // Calms the picture down where the glass sits, so text on it stays readable.
-                        let shade: Color = scheme == .dark ? .black : .white
-                        LinearGradient(colors: [shade.opacity(0.35), shade.opacity(0.1), shade.opacity(0.45)],
+                        LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.1), .white.opacity(0.45)],
                                        startPoint: .top, endPoint: .bottom)
                     }
                     .clipped()
@@ -78,14 +76,13 @@ extension View {
 
 private struct Pane: ViewModifier {
     let cornerRadius: CGFloat
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .clipShape(shape)
             // Any picture can end up behind this: a hint of shade keeps secondary text readable on all of them.
-            .background(scheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.35), in: shape)
+            .background(.white.opacity(0.35), in: shape)
             .glass(shape)
     }
 }

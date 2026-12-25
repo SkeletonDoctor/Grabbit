@@ -117,7 +117,7 @@ private struct UpdateSettings: View {
             Section {
                 HStack(spacing: 12) {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .foregroundStyle(.white)
+                        .tintedLabel()
                         .frame(width: 34, height: 34)
                         .glass(Circle(), tint: .blue.opacity(0.9))
                     VStack(alignment: .leading, spacing: 2) {
@@ -226,7 +226,7 @@ private struct ToolsSettings: View {
             Section {
                 HStack(spacing: 12) {
                     Image(systemName: "shippingbox.fill")
-                        .foregroundStyle(.white)
+                        .tintedLabel()
                         .frame(width: 34, height: 34)
                         .glass(Circle(), tint: .orange.opacity(0.9))
                     VStack(alignment: .leading, spacing: 2) {

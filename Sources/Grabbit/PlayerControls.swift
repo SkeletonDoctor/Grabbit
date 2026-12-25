@@ -40,7 +40,7 @@ struct RoundGlassButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size * 0.38, weight: .semibold))
-                .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .tintedLabel(isOn)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: size, height: size)
                 .contentShape(Circle())
@@ -61,7 +61,7 @@ struct PlayPauseButton: View {
         Button { player.toggle() } label: {
             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: size * 0.38, weight: .semibold))
-                .foregroundStyle(.white)
+                .tintedLabel()
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: size, height: size)
                 .contentShape(Circle())
@@ -172,7 +172,7 @@ struct SpeedMenu: View {
         } label: {
             Text(Self.label(player.speed))
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(player.speed == 1 ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+                .tintedLabel(player.speed != 1)
                 .padding(.horizontal, 11)
                 .frame(height: 28)
                 .contentShape(Capsule())

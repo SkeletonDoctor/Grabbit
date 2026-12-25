@@ -102,7 +102,7 @@ struct FormatList: View {
                 columns(f, selected: selected, detailed: false)   // narrow window
             }
             .font(.callout)
-            .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .tintedLabel(selected)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .contentShape(Capsule())
@@ -124,7 +124,7 @@ struct FormatList: View {
             if detailed {
                 Text(f.tbr.map { "\(Int($0)) kbps" } ?? "—").monospacedDigit().frame(width: 80, alignment: .trailing)
                 Text(f.id).font(.caption.monospaced()).frame(width: 44, alignment: .trailing)
-                    .foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
+                    .opacity(selected ? 0.8 : 0.4)
             }
         }
     }
