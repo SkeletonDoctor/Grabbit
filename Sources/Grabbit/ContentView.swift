@@ -75,6 +75,10 @@ struct ContentView: View {
                 .help("Show or hide the download queue")
                 .keyboardShortcut("j", modifiers: [.command])
             }
+            ToolbarItem(placement: .primaryAction) {
+                SettingsLink { Label("Settings", systemImage: "gearshape") }
+                    .help("Settings (⌘,)")
+            }
         }
     }
 

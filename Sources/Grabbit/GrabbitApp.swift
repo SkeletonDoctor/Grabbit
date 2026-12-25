@@ -99,5 +99,7 @@ struct GrabbitApp: App {
             SettingsView()
                 .environment(settings)
         }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
     }
 }
