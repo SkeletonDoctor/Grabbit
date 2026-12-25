@@ -376,7 +376,8 @@ struct ComposerView: View {
             GlassChip(title: "Download entire playlist", symbol: "list.bullet.rectangle", isOn: $options.includePlaylist)
             Text("This link is part of a playlist.").font(.callout).foregroundStyle(.secondary)
         }
-        .padding(.leading, 4)
+        .padding(.leading, 5).padding(.trailing, 16).padding(.vertical, 5)
+        .pane(cornerRadius: 22)
     }
 
     private func clipboardChip(_ link: String) -> some View {
@@ -486,7 +487,9 @@ struct ComposerView: View {
         } else if isFetching {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("Fetching info…").font(.title3).foregroundStyle(.secondary)
+                Text(options.includePlaylist || YTDLP.isCollectionLink(trimmedURL)
+                     ? "Fetching the playlist… long ones take a while" : "Fetching info…")
+                    .font(.title3).foregroundStyle(.secondary)
             }
         } else if let info {
             VStack(alignment: .leading, spacing: 5) {
@@ -599,7 +602,8 @@ struct ComposerView: View {
             return
         }
         guard settings.autoFetchOnPaste else { return }
-        fetchTask?.cancel()
+        // Nothing to cancel here: when the text still matches `fetchedURL`, the running task is the lookup
+        // that Paste, the copied-link button or a drop just started for it.
         let current = trimmedURL
         guard urlLooksValid, current != fetchedURL else { return }
         fetchTask = Task {
