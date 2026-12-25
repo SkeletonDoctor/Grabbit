@@ -38,7 +38,8 @@ struct MediaFormat: Identifiable, Hashable {
         guard let height else { return nil }
         guard let width else { return height }
         let value = max(Double(min(width, height)), Double(max(width, height)) * 9 / 16)
-        let known = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320].first { abs(Double($0) - value) <= Double($0) * 0.03 }
+        // Cinema widths (2048 and 4096) come out a little above the name everyone uses for them.
+        let known = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320].first { (0.97...1.1).contains(value / Double($0)) }
         return known ?? Int(value.rounded())
     }
 

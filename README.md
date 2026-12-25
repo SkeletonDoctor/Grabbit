@@ -4,8 +4,7 @@
 
 A native macOS app that grabs video and audio from YouTube, TikTok, Instagram, SoundCloud and [more than a thousand other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) — paste a link, pick a format, go. Built in SwiftUI with a Liquid Glass interface on top of [yt-dlp](https://github.com/yt-dlp/yt-dlp), and it keeps itself up to date from this repository.
 
-![Grabbit downloading a video](docs/screenshots/main.png)
-
+![Grabbit with a film ready to download and another in progress](docs/screenshots/main.png)
 
 ## Install
 
@@ -23,11 +22,11 @@ After that you never need to come back here: the app updates itself.
 - Anything yt-dlp supports works: YouTube, TikTok, Instagram, SoundCloud, X, Facebook, Twitch, Vimeo, Reddit, Bandcamp, Mixcloud, Dailymotion, Bilibili, Kick, Rumble and many more
 - Every download is labelled with the site it came from, and a copied link from a known site is offered as soon as you switch to the app
 - Audio-only sources such as SoundCloud and Bandcamp switch to Audio automatically
-- Portrait clips and square artwork are shown whole in the preview
+- The artwork of the link you paste fills the window; portrait clips and square covers are shown whole
 - When a site wants you signed in (Instagram often does), the error says so and points to **Settings → Network → Use cookies from**
 
 **Downloading**
-- Paste or drag in a link and it fetches the title, thumbnail, duration and available resolutions
+- Paste or drag in a link and it fetches the title, artwork, duration and available quality
 - **Video** (best video + best audio, merged), **Audio only**, **Video only**, or **Custom** (pick any exact stream from the format table)
 - Quality from 240p to 8K · MP4, MKV, WebM, MOV · "Prefer H.264/AAC" for QuickTime, iPhone and Final Cut
 - Audio as MP3, M4A, Opus, FLAC, WAV or the original stream, 128–320 kbps or best VBR
@@ -36,6 +35,8 @@ After that you never need to come back here: the app updates itself.
 - Pick just the songs or videos you want from an album or playlist
 - Paste several links, one per line, see what each one is, and queue them all at once
 - Browser cookies for age-restricted or members-only videos, optional speed limit
+- Live streams: record until you press stop, and get a finished file
+- The same link again in another quality or format is saved next to the first one, never over it
 - Estimated file size before you download, and a button that shows the exact yt-dlp command
 
 **Queue**
@@ -59,12 +60,14 @@ After that you never need to come back here: the app updates itself.
 - yt-dlp is kept current automatically, whether the app installed it or Homebrew did
 
 **Look**
-- Liquid Glass throughout on macOS 26+ (material fallback on macOS 14–15)
-- Five backdrops — Aurora, Sunset, Ocean, Forest, Graphite — that pause when the window is in the background
+- Liquid Glass throughout on macOS 26+ (material fallback on macOS 14–15), in a light design
+- Five backdrops — Aurora, Sunset, Ocean, Forest, Graphite — for when there is no artwork to show; they pause when the window is in the background
 
-| Audio-only link | Appearance | Updates |
+| Pick what you want from a playlist | Watch in the app | Settings |
 | --- | --- | --- |
-| ![A SoundCloud link, with the video modes unavailable](docs/screenshots/audio-only.png) | ![Appearance settings](docs/screenshots/appearance.png) | ![Update settings](docs/screenshots/updates.png) |
+| ![A playlist with two films unticked, and music playing in the corner](docs/screenshots/playlist.png) | ![A film filling the window, with floating controls](docs/screenshots/player.png) | ![Appearance settings](docs/screenshots/appearance.png) |
+
+<sub>The screenshots show open movies by the Blender Foundation ([studio.blender.org](https://studio.blender.org), CC BY) and music by Kevin MacLeod ([incompetech.com](https://incompetech.com), CC BY).</sub>
 
 ## Automatic updates
 
