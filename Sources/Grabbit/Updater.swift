@@ -42,6 +42,29 @@ final class Updater {
     var phase: Phase = .idle
     var lastChecked: Date? = UserDefaults.standard.object(forKey: "updateLastChecked") as? Date
 
+    /// The user asked for the current check, so its result is shown even when there is nothing new.
+    private(set) var wasAsked = false
+    /// The version whose card was closed; it stays away until the next one, or until the user asks.
+    private var dismissedVersion: String?
+
+    /// What the card in the main window shows, or nil for no card.
+    var cardPhase: Phase? {
+        switch phase {
+        case .idle: return nil
+        case .checking, .upToDate, .failed: return wasAsked ? phase : nil
+        case .downloading: return phase
+        case .available(let release), .ready(let release): return dismissedVersion == release.version ? nil : phase
+        }
+    }
+
+    func dismissCard() {
+        wasAsked = false
+        switch phase {
+        case .available(let release), .ready(let release): dismissedVersion = release.version
+        default: break
+        }
+    }
+
     @ObservationIgnored private var settings: AppSettings?
     @ObservationIgnored private var stagedApp: URL?
     @ObservationIgnored private var relaunchOnQuit = false
@@ -107,7 +130,9 @@ final class Updater {
     // MARK: Checking
 
     func check(userInitiated: Bool) async {
-        guard !isBusy else { return }
+        if userInitiated { dismissedVersion = nil }
+        guard !isBusy else { wasAsked = wasAsked || userInitiated; return }   // answers the check already running
+        wasAsked = userInitiated
         if case .ready = phase { return }
         phase = .checking
         do {
@@ -124,7 +149,7 @@ final class Updater {
             }
         } catch {
             // Background checks fail silently (offline, rate limit); only report when the user asked.
-            phase = userInitiated ? .failed(error.localizedDescription) : .idle
+            phase = wasAsked ? .failed(error.localizedDescription) : .idle
         }
     }
 

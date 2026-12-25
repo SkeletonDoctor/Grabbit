@@ -205,6 +205,7 @@ struct TheaterControls: View {
             .onContinuousHover { phase in
                 if case .active = phase { wake() }
             }
+            .overlay(alignment: .top) { UpdateCard(onlyIfAsked: true) }
             .overlay(alignment: .bottom) {
                 bar
                     .opacity(shown ? 1 : 0)

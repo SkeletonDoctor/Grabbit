@@ -23,8 +23,6 @@ struct ComposerView: View {
     @State private var fetchTask: Task<Void, Never>?
     @State private var missingTools: [ToolInstaller.Tool] = []
     @State private var installer = ToolInstaller.shared
-    @State private var updater = Updater.shared
-    @State private var dismissedUpdate: String?
     @State private var modeBeforeAudioOnly: DownloadMode?   // restored when the next link has video again
     @State private var dismissedClipboardChange = -1   // don't re-suggest a clipboard link once it's been used
     @State private var dropTargeted = false
@@ -84,6 +82,7 @@ struct ComposerView: View {
                 .layoutPriority(2)
             if urlHasPlaylist && !YTDLP.isCollectionLink(trimmedURL) { playlistToggle }
             if let clipboardSuggestion, urlText.isEmpty { clipboardChip(clipboardSuggestion) }
+            UpdateCard()
             if isEmpty, missingTools.isEmpty {
                 Text("Only download what you have the right to. Copyright stays with its owner.")
                     .font(.caption)
@@ -91,7 +90,6 @@ struct ComposerView: View {
                     .multilineTextAlignment(.center)
                     .transition(.opacity)
             }
-            updateBanner
             if !missingTools.isEmpty { dependencyBanner }
             if let errorText { errorBanner(errorText) }
             if isBatch {
@@ -184,64 +182,6 @@ struct ComposerView: View {
         }
         .padding(.bottom, 8)
         .transition(.opacity.combined(with: .scale(scale: 0.94)))
-    }
-
-    /// Shown when a new version has been downloaded (or found, with automatic installs off).
-    @ViewBuilder
-    private var updateBanner: some View {
-        switch updater.phase {
-        case .ready(let release) where dismissedUpdate != release.version:
-            updateCard(release, title: "Grabbit \(release.version) is ready",
-                       detail: "It installs when you restart — or automatically the next time you quit.") {
-                Button("Restart Now") { updater.installAndRelaunch() }
-                    .prominentGlassButton(tint: .blue).buttonBorderShape(.capsule)
-            }
-        case .available(let release) where dismissedUpdate != release.version:
-            updateCard(release, title: "Grabbit \(release.version) is available",
-                       detail: Updater.installBlocker ?? "A newer version has been published on GitHub.") {
-                if Updater.installBlocker == nil {
-                    Button("Download Update") { Task { await updater.download(release) } }
-                        .prominentGlassButton(tint: .blue).buttonBorderShape(.capsule)
-                } else {
-                    Link("View Release", destination: release.page)
-                }
-            }
-        case .downloading(let release, let progress):
-            HStack(spacing: 12) {
-                ProgressView(value: progress).tint(.blue).frame(maxWidth: 220)
-                Text("Downloading Grabbit \(release.version)… \(Int(progress * 100))%")
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-            }
-            .card(padding: 14, tint: .blue.opacity(0.14))
-        default:
-            EmptyView()
-        }
-    }
-
-    private func updateCard<Action: View>(_ release: Updater.Release, title: String, detail: String,
-                                          @ViewBuilder action: () -> Action) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "arrow.down.app.fill")
-                .font(.title3)
-                .tintedLabel()
-                .frame(width: 40, height: 40)
-                .glass(Circle(), tint: .blue.opacity(0.9))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Link("What's New", destination: release.page).font(.callout)
-            action()
-            Button { withAnimation { dismissedUpdate = release.version } } label: {
-                Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 20, height: 20)
-            }
-            .glassCircleButton()
-            .help("Later")
-        }
-        .card(padding: 14, tint: .blue.opacity(0.14))
-        .transition(.scale(scale: 0.96).combined(with: .opacity))
     }
 
     /// One bar with everything for the link inside it: what site it is, the field, and its buttons.

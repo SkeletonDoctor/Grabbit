@@ -76,12 +76,7 @@ struct GrabbitApp: App {
         .defaultSize(width: 1180, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") {
-                    Task { await Updater.shared.check(userInitiated: true) }
-                }
-                .disabled(Updater.shared.isBusy)
-            }
+            UpdateCommands()
             PlaybackCommands(player: player)
         }
 
