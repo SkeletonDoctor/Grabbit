@@ -56,6 +56,9 @@ final class DownloadItem: Identifiable {
     var entryIndexes: [String: Int] = [:]
     /// How many entries couldn't be downloaded although the rest was.
     var missed = 0
+    /// A stream that is on right now: it has no end, so it is stopped and saved rather than cancelled.
+    var isLive = false
+    var isStopping = false
     /// Links pasted together share this, and are shown together.
     var batch: UUID?
     var log: [String] = []
@@ -140,14 +143,55 @@ final class DownloadManager {
     }
 
     func enqueue(url: String, info: MediaInfo?, options: DownloadOptions, batch: UUID? = nil) {
-        let args = YTDLP.downloadArguments(url: url, options: options, formats: info?.formats ?? [], settings: settings)
+        let args = arguments(url: url, info: info, options: options)
         let item = DownloadItem(url: url, title: info?.title ?? url, thumbnail: info?.thumbnail, options: options, arguments: args)
         item.batch = batch
-        if let info { item.entries = Self.wanted(info.entries, options) }
+        if let info {
+            item.entries = Self.wanted(info.entries, options)
+            item.isLive = info.isLive
+        }
         items.insert(item, at: 0)
         if info == nil { resolveMetadata(for: item) }
         pump()
         didChange()
+    }
+
+    /// yt-dlp never replaces a file, it silently keeps the one that is there. So the same link in another
+    /// quality or format gets a name of its own, "… (2)", instead of quietly handing back the old file.
+    private func arguments(url: String, info: MediaInfo?, options: DownloadOptions) -> [String] {
+        func plain(_ o: DownloadOptions) -> DownloadOptions { var o = o; o.playlistItems = nil; return o }
+        let folder = settings.outputDirectory.path
+        let earlier = items.filter { item in
+            item.url == url && item.outputFiles.contains { $0.path.hasPrefix(folder) && FileManager.default.fileExists(atPath: $0.path) }
+        }
+        if !options.includePlaylist, let same = earlier.first(where: { $0.options == options }) { return same.arguments }
+
+        var taken = Set<String>()
+        if options.includePlaylist {
+            // Another list with the same name ("Post by …") would share the folder, and its files would pass for these.
+            let namesakes = items.filter { $0.url != url && $0.isCollection && $0.title == info?.title }.flatMap(\.outputFiles)
+                .filter { $0.path.hasPrefix(folder) && FileManager.default.fileExists(atPath: $0.path) }
+            if !namesakes.isEmpty, earlier.isEmpty {
+                taken = Set(namesakes.map { $0.deletingPathExtension().lastPathComponent })
+            } else if !earlier.isEmpty, !earlier.contains(where: { plain($0.options) == plain(options) }) {
+                taken = Set(earlier.flatMap(\.outputFiles).map { $0.deletingPathExtension().lastPathComponent })
+            }
+        } else {
+            let ext = options.mode == .audio ? (options.audioFormat == .best ? nil : options.audioFormat.rawValue) : options.container.rawValue
+            var files = earlier.flatMap(\.outputFiles)
+            if let id = info?.id, settings.filenameTemplate.contains("%(id)s"),
+               let listing = try? FileManager.default.contentsOfDirectory(at: settings.outputDirectory, includingPropertiesForKeys: nil) {
+                files += listing.filter { $0.lastPathComponent.contains("[\(id)]") }
+            }
+            taken = Set(files.filter { ext == nil || $0.pathExtension == ext }.map { $0.deletingPathExtension().lastPathComponent })
+        }
+        var suffix = ""
+        if !taken.isEmpty {
+            var n = 2
+            while taken.contains(where: { $0.hasSuffix(" (\(n))") }) { n += 1 }
+            suffix = " (\(n))"
+        }
+        return YTDLP.downloadArguments(url: url, options: options, formats: info?.formats ?? [], settings: settings, nameSuffix: suffix)
     }
 
     private static func wanted(_ entries: [PlaylistEntry], _ options: DownloadOptions) -> [PlaylistEntry] {
@@ -198,6 +242,13 @@ final class DownloadManager {
     }
 
     func cancel(_ item: DownloadItem) {
+        if item.isLive, let p = item.process, p.isRunning {
+            guard !item.isStopping else { return }
+            item.isStopping = true
+            p.interrupt()   // yt-dlp then finishes the file properly, which takes a while for a long recording
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { if p.isRunning { p.terminate() } }
+            return
+        }
         if let p = item.process, p.isRunning {
             item.status = .cancelled
             p.interrupt()                       // lets yt-dlp stop ffmpeg cleanly
@@ -343,6 +394,7 @@ final class DownloadManager {
             let f = line.dropFirst(YTDLP.postprocessPrefix.count).split(separator: "|").map(String.init)
             guard f.count >= 2, f[0] == "started" else { return }
             if case .cancelled = item.status { return }
+            if item.isLive { item.status = .downloading; return }   // only the cover, before the recording starts
             item.status = .processing(Self.describe(postprocessor: f[1]))
         } else if line.hasPrefix(YTDLP.legacyFilePrefix) {
             let file = URL(fileURLWithPath: String(line.dropFirst(YTDLP.legacyFilePrefix.count)))
@@ -362,7 +414,13 @@ final class DownloadManager {
 
     private func finish(_ item: DownloadItem, exitCode: Int32) {
         item.process = nil
-        if case .cancelled = item.status {
+        if item.isStopping {
+            item.isLive = false
+            item.isStopping = false
+            item.status = item.outputFiles.isEmpty
+                ? .failed("Nothing was saved. The recording may have been stopped before it began.") : .finished
+            item.progress = 1
+        } else if case .cancelled = item.status {
             // keep
         } else if exitCode == 0 || (item.options.includePlaylist && !item.outputFiles.isEmpty) {
             // yt-dlp reports failure when a single song of an album is missing; the others are fine.

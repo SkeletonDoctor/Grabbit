@@ -139,6 +139,9 @@ enum YTDLP {
         if text.contains("unsupported url") {
             return "This link isn't something yt-dlp can download. Make sure it points at a single video, track or playlist page."
         }
+        if text.contains("drm") {
+            return "This one is copy-protected (DRM), so it can't be downloaded."
+        }
         let needsLogin = ["login required", "log in", "sign in", "cookies", "registered users", "private",
                           "members-only", "age-restricted", "rate-limit", "not available to you"]
         if needsLogin.contains(where: text.contains) {
@@ -186,7 +189,8 @@ enum YTDLP {
         return ranges.map { $0.count == 1 ? "\($0.lowerBound)" : "\($0.lowerBound)-\($0.upperBound)" }.joined(separator: ",")
     }
 
-    static func downloadArguments(url: String, options o: DownloadOptions, formats: [MediaFormat], settings: AppSettings) -> [String] {
+    static func downloadArguments(url: String, options o: DownloadOptions, formats: [MediaFormat], settings: AppSettings,
+                                  nameSuffix: String = "") -> [String] {
         var a: [String] = []
 
         // Machine-readable progress on stdout
@@ -207,13 +211,13 @@ enum YTDLP {
         case .video:
             a += ["-f", "bv*+ba/b"]
             a += ["--merge-output-format", o.container.rawValue]
-            a += sortArgs(for: o)
+            a += sortArgs(for: o, formats: formats)
             thumbnailOK = o.container != .webm
 
         case .videoOnly:
             a += ["-f", "bv*/b"]
             a += ["--remux-video", o.container.rawValue]
-            a += sortArgs(for: o)
+            a += sortArgs(for: o, formats: formats)
             thumbnailOK = o.container != .webm
 
         case .audio:
@@ -252,6 +256,8 @@ enum YTDLP {
             a += ["--embed-thumbnail", "--convert-thumbnails", "jpg"]
         }
         if isVideo {
+            // Otherwise a TikTok is tagged with the name of its sound.
+            if o.embedMetadata { a += ["--parse-metadata", "title:%(meta_title)s"] }
             if o.embedChapters { a.append("--embed-chapters") }
             if o.subtitles {
                 a += ["--write-subs", "--sub-langs", o.subtitleLangs.isEmpty ? "en.*" : o.subtitleLangs, "--embed-subs"]
@@ -281,20 +287,40 @@ enum YTDLP {
         // Social posts use the whole caption as their title; keep file names within what Finder allows.
         a += ["--trim-filenames", "150"]
         a += ["-P", settings.outputDirectory.path]
-        let template = o.includePlaylist ? settings.playlistTemplate : settings.filenameTemplate
+        var template = o.includePlaylist ? settings.playlistTemplate : settings.filenameTemplate
+        if !nameSuffix.isEmpty {
+            if let ext = template.range(of: ".%(ext)s", options: .backwards) {
+                template.insert(contentsOf: nameSuffix, at: ext.lowerBound)
+            } else {
+                template += nameSuffix
+            }
+        }
         a += ["-o", template]
 
         a += ["--", url]
         return a
     }
 
-    private static func sortArgs(for o: DownloadOptions) -> [String] {
+    private static func sortArgs(for o: DownloadOptions, formats: [MediaFormat]) -> [String] {
         // "res:1080" takes the best one up to 1080, measured on the shorter side, so it means the same
         // for wide, square and vertical video. A height filter would turn a vertical 1080p video into 606×1080.
         let res = o.quality == .best ? "res" : "res:\(o.quality.rawValue)"
-        if o.preferH264 { return ["-S", "vcodec:h264,\(res),acodec:m4a"] }
+        // MOV can't hold VP9 or AV1 at all. In MP4 they are allowed, but QuickTime and the built-in player
+        // can't play VP9, so H.264 wins there whenever it is just as sharp.
+        if o.container == .mp4, !o.preferH264, h264IsAsGood(for: o, formats: formats) {
+            return ["-S", "\(res),fps,vcodec:h264,acodec:m4a"]
+        }
+        if o.preferH264 || o.container == .mov { return ["-S", "vcodec:h264,\(res),acodec:m4a"] }
         if o.container == .webm { return ["-S", "vcodec:vp9,\(res),acodec:opus"] }
         return o.quality == .best ? [] : ["-S", res]
+    }
+
+    private static func h264IsAsGood(for o: DownloadOptions, formats: [MediaFormat]) -> Bool {
+        let cap = o.quality == .best ? Int.max : o.quality.rawValue
+        let videos = formats.filter { $0.hasVideo && ($0.shortSide ?? 0) <= cap }
+        // Nothing known about the link (a playlist, or a quick download): sites offer H.264 up to 1080p.
+        guard let top = videos.compactMap(\.shortSide).max() else { return cap <= 1080 }
+        return videos.contains { $0.shortSide == top && ($0.vcodec ?? "").lowercased().hasPrefix("avc1") }
     }
 
     /// A copy-pasteable shell rendering of the command.

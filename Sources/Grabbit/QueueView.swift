@@ -24,7 +24,9 @@ extension DownloadItem {
     private func fileTitle(_ file: URL) -> String {
         guard isCollection else { return title }
         // "003 - Song.mp3" → "Song"
-        return entry(for: file)?.title ?? file.deletingPathExtension().lastPathComponent
+        let entry = entry(for: file)
+        if let entry, entry.isGuess != true { return entry.title }
+        return file.deletingPathExtension().lastPathComponent
             .replacingOccurrences(of: #"^\d{2,4} - "#, with: "", options: .regularExpression)
     }
 
@@ -51,7 +53,7 @@ extension DownloadItem {
             let state: Line.State = track != nil ? .done
                 : status.isDone || i < position ? .missing
                 : status.isActive && i == position ? .active : .waiting
-            return Line(id: entry.index, title: entry.title, track: track, state: state)
+            return Line(id: entry.index, title: track?.title ?? entry.title, track: track, state: state)
         }
     }
 }
@@ -429,7 +431,7 @@ struct DownloadRow: View {
                 HStack(spacing: 0) { accessory }
             }
             switch item.status {
-            case .downloading: GlassProgressBar(value: item.fraction, tint: .red)
+            case .downloading: GlassProgressBar(value: item.isLive ? nil : item.fraction, tint: .red)
             case .processing: GlassProgressBar(value: item.isCollection ? item.fraction : nil, tint: item.isCollection ? .red : .purple)
             default: EmptyView()
             }
@@ -565,7 +567,7 @@ struct DownloadRow: View {
     @ViewBuilder
     private var accessory: some View {
         if !item.status.isDone {
-            plainButton("xmark", help: "Cancel") { manager.cancel(item) }
+            plainButton(item.isLive ? "stop.circle" : "xmark", help: item.isLive ? "Stop and save" : "Cancel") { manager.cancel(item) }
         } else if item.status.needsAttention || isMissing || item.missed > 0 {
             plainButton("arrow.clockwise", help: isMissing ? "Download again" : "Retry") { manager.retry(item) }
         }
@@ -686,13 +688,18 @@ struct DownloadRow: View {
                 }
             }
         } else {
-            Button("Cancel Download", role: .destructive) { manager.cancel(item) }
+            if item.isLive {
+                Button("Stop and Save") { manager.cancel(item) }
+            } else {
+                Button("Cancel Download", role: .destructive) { manager.cancel(item) }
+            }
         }
     }
 
     // MARK: Text
 
     private var progressText: String {
+        if item.isLive { return item.isStopping ? "Stopping…" : "Recording live" }
         var parts: [String] = []
         if item.isCollection {
             let total = item.entries.isEmpty ? item.playlistCount ?? 0 : item.entries.count

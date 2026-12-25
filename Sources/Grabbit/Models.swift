@@ -83,6 +83,8 @@ struct PlaylistEntry: Codable, Equatable, Identifiable {
     let title: String
     var duration: Double?
     var thumbnail: URL?
+    /// The site gave no title, so this one was made up from the link; the downloaded file knows better.
+    var isGuess: Bool?
 
     var id: Int { index }
     /// YouTube keeps placeholders for videos that can't be watched any more.
@@ -104,6 +106,7 @@ struct MediaInfo: Identifiable {
     /// Everything in it, when this is an album or playlist.
     var entries: [PlaylistEntry] = []
     var isAlbum = false
+    var isLive = false
 
     /// True when there is nothing to see, only to hear (SoundCloud, Bandcamp, podcasts…).
     var isAudioOnly: Bool {
@@ -223,13 +226,15 @@ struct MediaInfo: Identifiable {
             formats: formats,
             pageURL: page,
             entries: isPlaylist ? slots.enumerated().map { entry(at: $0.offset + 1, from: $0.element) } : [],
-            isAlbum: isAlbum
+            isAlbum: isAlbum,
+            isLive: obj["is_live"] as? Bool ?? false
         )
     }
 
     private static func entry(at index: Int, from obj: [String: Any]?) -> PlaylistEntry {
         guard let obj else { return PlaylistEntry(index: index, title: "[Deleted video]") }
         var title = obj["title"] as? String ?? ""
+        let isGuess = title.isEmpty
         if title.isEmpty, let link = obj["url"] as? String, let slug = URL(string: link)?.lastPathComponent,
            slug.contains(where: \.isLetter) {
             title = slug.replacingOccurrences(of: "-", with: " ").capitalized   // SoundCloud lists only links
@@ -237,7 +242,8 @@ struct MediaInfo: Identifiable {
         let thumbs = obj["thumbnails"] as? [[String: Any]]
         let thumb = (obj["thumbnail"] as? String) ?? (thumbs?.last?["url"] as? String)
         return PlaylistEntry(index: index, title: title.isEmpty ? "Item \(index)" : title,
-                             duration: (obj["duration"] as? NSNumber)?.doubleValue, thumbnail: thumb.flatMap(URL.init(string:)))
+                             duration: (obj["duration"] as? NSNumber)?.doubleValue, thumbnail: thumb.flatMap(URL.init(string:)),
+                             isGuess: isGuess ? true : nil)
     }
 }
 

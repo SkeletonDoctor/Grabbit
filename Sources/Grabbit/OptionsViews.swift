@@ -203,9 +203,12 @@ struct ExtrasPanel: View {
         switch options.mode {
         case .custom: return "The container is used when separate video and audio streams are merged."
         case .video, .videoOnly:
+            if options.container == .mov {
+                return "MOV only holds H.264, which YouTube offers up to 1080p. Choose MP4 or MKV for 4K."
+            }
             return options.preferH264
                 ? "H.264 plays everywhere (QuickTime, iPhone, Final Cut). YouTube only offers it up to 1080p."
-                : "Best quality may use VP9 or AV1, which QuickTime can't always play. MKV is the safest container for these."
+                : "Above 1080p, videos often come as VP9 or AV1, which QuickTime can't always play."
         case .audio:
             switch options.audioFormat {
             case .mp3: return "MP3 works on every device. 320 kbps is the highest MP3 bitrate."

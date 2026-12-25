@@ -30,7 +30,12 @@ struct ComposerView: View {
     @State private var dropTargeted = false
     @FocusState private var urlFocused: Bool
 
-    private var trimmedURL: String { urlText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedURL: String {
+        let text = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // "www.youtube.com/watch?v=…" copied without its https://
+        if !text.contains("://"), text.range(of: #"^[\w-]+(\.[\w-]+)+/\S+$"#, options: .regularExpression) != nil { return "https://" + text }
+        return text
+    }
     private var urlLooksValid: Bool {
         guard let u = URL(string: trimmedURL), let scheme = u.scheme?.lowercased() else { return false }
         return (scheme == "http" || scheme == "https") && u.host != nil
@@ -513,6 +518,7 @@ struct ComposerView: View {
         var parts: [String] = []
         if let uploader = info.uploader { parts.append(uploader) }
         if info.isPlaylist { parts.append("\(info.entryCount) items") }
+        if info.isLive { parts.append("Live now, records until you stop it") }
         if let duration = info.durationText { parts.append(duration) }
         if let top = info.topQuality { parts.append("Up to \(top)") }
         if let views = info.viewCount { parts.append(views.formatted(.number.notation(.compactName)) + " views") }
