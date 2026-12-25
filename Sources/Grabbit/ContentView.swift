@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(DownloadManager.self) private var manager
     @Environment(Player.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showQueue = true
     @State private var tab = SidebarTab.downloads
     @State private var stage = Stage()
@@ -77,21 +78,34 @@ struct ContentView: View {
         }
     }
 
+    private func page(from edge: Edge) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
+    }
+
     private var sidePane: some View {
         VStack(spacing: 0) {
             GlassSegmented(options: SidebarTab.allCases, selection: $tab, title: \.rawValue)
                 .padding(.top, 14)
-            switch tab {
-            case .downloads:
-                QueueView()
-                if player.track != nil {
-                    MiniPlayer { withAnimation { tab = .nowPlaying } }
-                        .padding(12)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+            // Both pages move the way the pill does: Downloads lives on the left, Now Playing on the right.
+            ZStack {
+                switch tab {
+                case .downloads:
+                    VStack(spacing: 0) {
+                        QueueView()
+                        if player.track != nil {
+                            MiniPlayer { withAnimation(.pill) { tab = .nowPlaying } }
+                                .padding(12)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .transition(page(from: .leading))
+                case .nowPlaying:
+                    NowPlayingView()
+                        .transition(page(from: .trailing))
                 }
-            case .nowPlaying:
-                NowPlayingView()
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
         }
         .frame(maxHeight: .infinity)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.url)

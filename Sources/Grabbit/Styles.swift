@@ -192,7 +192,34 @@ struct GlassMenuPicker<Value: Hashable>: View {
     }
 }
 
-/// Segmented control whose selection is a sliding, morphing drop of tinted glass.
+/// One pill that slides between the segments of a control. Segments mark their place with `pillSlot`;
+/// the pill is a single view that follows the selected one, so it moves instead of fading.
+extension View {
+    func pillSlot<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        matchedGeometryEffect(id: id, in: namespace, isSource: true)
+    }
+
+    func slidingPill<ID: Hashable, Pill: View>(at selection: ID, in namespace: Namespace.ID, @ViewBuilder pill: () -> Pill) -> some View {
+        background { pill().matchedGeometryEffect(id: selection, in: namespace, isSource: false) }
+            .modifier(PillMotion(selection: selection))
+    }
+}
+
+/// Animates every change of selection, including ones made elsewhere in the app.
+private struct PillMotion<ID: Hashable>: ViewModifier {
+    let selection: ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .pill, value: selection)
+    }
+}
+
+extension Animation {
+    static let pill = Animation.spring(response: 0.38, dampingFraction: 0.8)
+}
+
+/// Segmented control whose selection is a sliding drop of tinted glass.
 struct GlassSegmented<Value: Hashable & Sendable>: View {
     let options: [Value]
     @Binding var selection: Value
@@ -203,41 +230,43 @@ struct GlassSegmented<Value: Hashable & Sendable>: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        GlassGroup(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(options, id: \.self) { option in
-                    let selected = option == selection
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) { selection = option }
-                    } label: {
-                        Text(title(option))
-                            .font(.callout.weight(selected ? .semibold : .regular))
-                            .tintedLabel(selected)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .frame(minWidth: 56)
-                            .contentShape(Capsule())
-                            .background {
-                                if selected {
-                                    Color.clear
-                                        .glass(Capsule(), tint: tint.opacity(isEnabled ? 0.85 : 0.3), interactive: true)
-                                        .glassID("selection", in: ns)
-                                }
-                            }
-                    }
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { option in
+                Button { withAnimation(.pill) { selection = option } } label: { label(option).contentShape(Capsule()) }
                     .buttonStyle(.plain)
                     .disabled(!isAvailable(option))
                     .opacity(isAvailable(option) ? 1 : 0.4)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
+                    .accessibilityLabel(title(option))
+                    .accessibilityAddTraits(option == selection ? .isSelected : [])
+                    .pillSlot(option, in: ns)
             }
-            .padding(3)
-            .glass(Capsule())
         }
+        .overlay {
+            // The same labels in the pill's text color, visible only through the pill: letters change
+            // color exactly where it passes over them.
+            HStack(spacing: 2) { ForEach(options, id: \.self) { label($0) } }
+                .tintedLabel()
+                .mask { Capsule().matchedGeometryEffect(id: selection, in: ns, isSource: false) }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .slidingPill(at: selection, in: ns) {
+            Color.clear.glass(Capsule(), tint: tint.opacity(isEnabled ? 0.85 : 0.3), interactive: true)
+        }
+        .padding(3)
+        .glass(Capsule())
         .fixedSize()
         .opacity(isEnabled ? 1 : 0.5)
+    }
+
+    private func label(_ option: Value) -> some View {
+        Text(title(option))
+            .font(.callout.weight(.medium))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(minWidth: 56)
     }
 }
 

@@ -39,7 +39,7 @@ struct PlaylistPane: View {
                 .padding(.bottom, 10)
             }
         }
-        .frame(maxWidth: 640)
+        .frame(maxWidth: 720)
         .pane(cornerRadius: 24)
     }
 
@@ -146,7 +146,7 @@ struct BatchPane: View {
                 .padding(.bottom, 10)
             }
         }
-        .frame(maxWidth: 640)
+        .frame(maxWidth: 720)
         .pane(cornerRadius: 24)
     }
 }

@@ -68,6 +68,7 @@ struct QueueView: View {
     @State private var searching = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    @Namespace private var filterSpace
 
     /// A download on its own, or links that were pasted together (in the order they were pasted).
     private struct Group: Identifiable {
@@ -104,18 +105,26 @@ struct QueueView: View {
     private var header: some View {
         VStack(spacing: 10) {
             HStack(spacing: 4) {
-                ForEach(Filter.allCases, id: \.self) { f in
-                    Button { withAnimation(.snappy) { filter = f } } label: {
-                        Text(f.rawValue)
-                            .font(.callout.weight(filter == f ? .semibold : .regular))
-                            .foregroundStyle(filter == f ? .primary : .secondary)
-                            .padding(.horizontal, 11).padding(.vertical, 5)
-                            .background(.primary.opacity(filter == f ? 0.12 : 0), in: Capsule())
-                            .contentShape(Capsule())
+                HStack(spacing: 4) {
+                    ForEach(Filter.allCases, id: \.self) { f in
+                        Button { withAnimation(.pill) { filter = f } } label: {
+                            Text(f.rawValue).fontWeight(.semibold).hidden()
+                                .overlay {
+                                    Text(f.rawValue)
+                                        .fontWeight(filter == f ? .semibold : .regular)
+                                        .foregroundStyle(filter == f ? .primary : .secondary)
+                                }
+                                .font(.callout)
+                                .padding(.horizontal, 11).padding(.vertical, 5)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(f.rawValue)
+                        .accessibilityAddTraits(filter == f ? .isSelected : [])
+                        .pillSlot(f, in: filterSpace)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(filter == f ? .isSelected : [])
                 }
+                .slidingPill(at: filter, in: filterSpace) { Capsule().fill(.primary.opacity(0.12)) }
                 Spacer()
                 GlassGroup(spacing: 8) {
                     HStack(spacing: 8) {

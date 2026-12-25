@@ -27,6 +27,7 @@ struct ComposerView: View {
     @State private var dismissedUpdate: String?
     @State private var modeBeforeAudioOnly: DownloadMode?   // restored when the next link has video again
     @State private var dismissedClipboardChange = -1   // don't re-suggest a clipboard link once it's been used
+    @State private var dropTargeted = false
     @FocusState private var urlFocused: Bool
 
     private var trimmedURL: String { urlText.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -135,7 +136,7 @@ struct ComposerView: View {
             urlText = urls.map(\.absoluteString).joined(separator: "\n")
             if urls.count == 1 { fetch() }
             return true
-        }
+        } isTargeted: { dropTargeted = $0 }
         .sheet(isPresented: $showCommand) { CommandSheet(command: commandPreview) }
         .onChange(of: installer.revision) { _, _ in checkTools() }
     }
@@ -156,20 +157,21 @@ struct ComposerView: View {
     }
 
     private var hero: some View {
-        HStack(spacing: 14) {
+        VStack(spacing: 10) {
             GrabbitMark()
                 .fill(.white)
-                .padding(9)
-                .frame(width: 50, height: 50)
-                .background(brandGradient, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .shadow(color: Color(red: 0.95, green: 0.22, blue: 0.50).opacity(0.35), radius: 8, y: 3)
+                .padding(12)
+                .frame(width: 64, height: 64)
+                .background(brandGradient, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                .shadow(color: Color(red: 0.95, green: 0.22, blue: 0.50).opacity(0.35), radius: 12, y: 5)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Grabbit").font(.system(size: 28, weight: .bold, design: .rounded))
-                Text("Video and audio from YouTube, TikTok, Instagram, SoundCloud and 1,000+ more sites.")
-                    .foregroundStyle(.secondary)
-            }
+            Text("Grabbit").font(.system(size: 30, weight: .bold, design: .rounded))
+            Text("Video and audio from YouTube, TikTok, Instagram, SoundCloud and 1,000+ more sites.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
+        .padding(.bottom, 8)
+        .transition(.opacity.combined(with: .scale(scale: 0.94)))
     }
 
     /// Shown when a new version has been downloaded (or found, with automatic installs off).
@@ -230,69 +232,143 @@ struct ComposerView: View {
         .transition(.scale(scale: 0.96).combined(with: .opacity))
     }
 
+    /// One bar with everything for the link inside it: what site it is, the field, and its buttons.
     private var urlBar: some View {
-        GlassGroup(spacing: 10) {
-            HStack(spacing: 10) {
-                HStack(spacing: 10) {
-                    Image(systemName: isBatch ? "link.badge.plus" : "link")
-                        .foregroundStyle(.secondary)
-                        .font(.title3)
-                        .contentTransition(.symbolEffect(.replace))
-                    TextField("Paste a link — or several, one per line", text: $urlText, axis: .vertical)
-                        .lineLimit(1...(isBatch ? 2 : 4))
-                        .textFieldStyle(.plain)
-                        .font(.title3)
-                        .focused($urlFocused)
-                        .onSubmit { fetch() }
-                    if !urlText.isEmpty {
-                        Button { reset() } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.bold))
-                                .frame(width: 22, height: 22)
-                        }
-                        .glassCircleButton()
-                        .help("Clear")
-                        .transition(.scale.combined(with: .opacity))
-                    }
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        return HStack(spacing: 12) {
+            siteIcon
+            TextField("Paste a link, or several", text: $urlText, axis: .vertical)
+                .lineLimit(1...(isBatch ? 2 : 4))
+                .textFieldStyle(.plain)
+                .font(.title3)
+                .focused($urlFocused)
+                .onSubmit { fetch() }
+            HStack(spacing: 6) {
+                if !urlText.isEmpty {
+                    barButton("xmark", help: "Clear", action: reset)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 13)
-                .glass(RoundedRectangle(cornerRadius: 26, style: .continuous), interactive: true)
-
-                Button {
-                    if let s = NSPasteboard.general.string(forType: .string) {
-                        let urls = YTDLP.extractURLs(from: s)
-                        urlText = urls.count > 1 ? urls.joined(separator: "\n") : s.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if urls.count <= 1 { fetch() }
-                    }
-                } label: {
-                    Label("Paste", systemImage: "doc.on.clipboard")
-                        .padding(.horizontal, 4).padding(.vertical, 5)
+                pasteButton
+                if urlLooksValid, !isBatch {
+                    fetchButton
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
-                .glassButton()
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .keyboardShortcut("v", modifiers: [.command, .shift])
-                .help("Paste from clipboard and fetch (⇧⌘V)")
-
-                Button { fetch() } label: {
-                    Group {
-                        if isFetching {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Text("Fetch").fontWeight(.semibold)
-                        }
-                    }
-                    .frame(width: 48, height: 20)
-                    .padding(.vertical, 3)
-                }
-                .prominentGlassButton()
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .disabled(!urlLooksValid || isFetching || isBatch)
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: urlText.isEmpty)
+        .padding(.leading, 10)
+        .padding(.trailing, 9)
+        .padding(.vertical, 9)
+        .contentShape(shape)
+        .onTapGesture { urlFocused = true }
+        .background(.white.opacity(0.35), in: shape)
+        .glass(shape)
+        .overlay {
+            shape.strokeBorder(.red.opacity(dropTargeted ? 0.9 : urlFocused ? 0.35 : 0), lineWidth: dropTargeted ? 2.5 : 1.5)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(isEmpty ? 0.1 : 0.16), radius: isEmpty ? 22 : 14, y: 6)
+        .frame(maxWidth: 720)
+        .animation(.pill, value: urlText.isEmpty)
+        .animation(.pill, value: urlLooksValid)
+        .animation(.easeOut(duration: 0.15), value: urlFocused)
+        .animation(.easeOut(duration: 0.15), value: dropTargeted)
+    }
+
+    /// The site's own symbol and color as soon as the link is recognised.
+    private var siteIcon: some View {
+        let site = isBatch ? nil : MediaSite.match(trimmedURL)
+        return ZStack {
+            Circle().fill(site?.tint ?? .primary.opacity(0.07))
+            if isBatch {
+                Text("\(batchURLs.count)").font(.callout.weight(.bold).monospacedDigit())
+            } else {
+                Image(systemName: site?.symbol ?? "link")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(site == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white))
+                    .contentTransition(.symbolEffect(.replace))
+            }
+        }
+        .frame(width: 42, height: 42)
+        .animation(.easeOut(duration: 0.25), value: site)
+        .help(isBatch ? "\(batchURLs.count) links" : site?.name ?? "")
+        .accessibilityHidden(true)
+    }
+
+    /// The main button while there is nothing to fetch, then just an icon.
+    private var pasteButton: some View {
+        let main = urlText.isEmpty
+        return Button(action: paste) {
+            HStack(spacing: 7) {
+                Image(systemName: "doc.on.clipboard").font(.system(size: main ? 14 : 13, weight: .semibold))
+                if main { Text("Paste").font(.body.weight(.semibold)).fixedSize() }
+            }
+            .tintedLabel(main)
+            .padding(.horizontal, main ? 18 : 0)
+            .frame(minWidth: main ? nil : 34)
+            .frame(height: main ? 42 : 34)
+            .background {
+                if !main { Circle().fill(.primary.opacity(0.07)) }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .background {
+            if main { Color.clear.glass(Capsule(), tint: .red.opacity(0.85), interactive: true) }
+        }
+        .keyboardShortcut("v", modifiers: [.command, .shift])
+        .help("Paste from clipboard and fetch (⇧⌘V)")
+        .accessibilityLabel("Paste")
+    }
+
+    /// Go, busy, or look again: always in the same place.
+    private var fetchButton: some View {
+        let done = info != nil && !isFetching
+        return Button(action: fetch) {
+            ZStack {
+                if isFetching {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: done ? "arrow.clockwise" : "arrow.right")
+                        .font(.system(size: 16, weight: .bold))
+                        .tintedLabel(!done)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .frame(width: 42, height: 42)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .background {
+            if done || isFetching {
+                Circle().fill(.primary.opacity(0.07))
+            } else {
+                Color.clear.glass(Circle(), tint: .red.opacity(0.85), interactive: true)
+            }
+        }
+        .disabled(isFetching)
+        .animation(.pill, value: isFetching)
+        .help(isFetching ? "Fetching…" : done ? "Fetch again" : "Fetch (return)")
+        .accessibilityLabel(isFetching ? "Fetching" : done ? "Fetch again" : "Fetch")
+    }
+
+    private func barButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    private func paste() {
+        guard let s = NSPasteboard.general.string(forType: .string) else { return }
+        let urls = YTDLP.extractURLs(from: s)
+        urlText = urls.count > 1 ? urls.joined(separator: "\n") : s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if urls.count <= 1 { fetch() }
     }
 
     private var playlistToggle: some View {
