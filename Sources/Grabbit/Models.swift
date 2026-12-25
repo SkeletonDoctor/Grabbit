@@ -5,6 +5,7 @@ import Foundation
 struct MediaFormat: Identifiable, Hashable {
     let id: String          // format_id
     let ext: String
+    var width: Int?
     let height: Int?
     let fps: Double?
     let vcodec: String?
@@ -23,6 +24,22 @@ struct MediaFormat: Identifiable, Hashable {
     var hasAudio: Bool {
         if let acodec { return acodec != "none" }
         return vcodec == nil || vcodec == "none"
+    }
+
+    /// The shorter side, which is what yt-dlp compares when it picks a resolution.
+    var shortSide: Int? {
+        guard let height else { return nil }
+        return width.map { min($0, height) } ?? height
+    }
+
+    /// The quality people know it by (2160 for 4K). Height alone is wrong for anything that isn't 16:9:
+    /// an extra-wide 4K video is 3840×1920, and a vertical 1080p one is 1080×1920.
+    var tier: Int? {
+        guard let height else { return nil }
+        guard let width else { return height }
+        let value = max(Double(min(width, height)), Double(max(width, height)) * 9 / 16)
+        let known = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320].first { abs(Double($0) - value) <= Double($0) * 0.03 }
+        return known ?? Int(value.rounded())
     }
 
     var kindLabel: String {
@@ -50,9 +67,9 @@ struct MediaFormat: Identifiable, Hashable {
     }
 
     var resolutionLabel: String {
-        if let height, hasVideo {
+        if let tier, hasVideo {
             let f = (fps ?? 0) > 30 ? "\(Int(fps!))" : ""
-            return "\(height)p\(f)"
+            return "\(tier)p\(f)"
         }
         if let abr { return "\(Int(abr)) kbps" }
         return note ?? "—"
@@ -94,8 +111,14 @@ struct MediaInfo: Identifiable {
         return MediaSite.match(pageURL)?.audioOnly ?? false
     }
 
-    var availableHeights: [Int] {
-        Array(Set(formats.filter(\.hasVideo).compactMap(\.height))).sorted(by: >)
+    /// Quality tiers on offer, best first.
+    var availableTiers: [Int] {
+        Array(Set(formats.filter(\.hasVideo).compactMap(\.tier))).sorted(by: >)
+    }
+
+    /// "4K", "8K", or "1080p".
+    var topQuality: String? {
+        availableTiers.first.map { $0 == 2160 ? "4K" : $0 == 4320 ? "8K" : "\($0)p" }
     }
 
     var durationText: String? { duration.map(formatDuration) }
@@ -110,13 +133,13 @@ struct MediaInfo: Identifiable {
         }
         let bestAudio = formats.filter { $0.hasAudio && !$0.hasVideo }.compactMap(size).max() ?? 0
         let cap = o.quality == .best ? Int.max : o.quality.rawValue
-        var videos = formats.filter { $0.hasVideo && ($0.height ?? 0) <= cap }
+        var videos = formats.filter { $0.hasVideo && ($0.shortSide ?? 0) <= cap }
         if o.preferH264 {
             let h264 = videos.filter { ($0.vcodec ?? "").hasPrefix("avc1") }
             if !h264.isEmpty { videos = h264 }
         }
-        let topHeight = videos.compactMap(\.height).max()
-        let bestVideo = videos.filter { $0.height == topHeight }.compactMap(size).max()
+        let top = videos.compactMap(\.shortSide).max()
+        let bestVideo = videos.filter { $0.shortSide == top }.compactMap(size).max()
 
         var total: Int64?
         switch o.mode {
@@ -171,6 +194,7 @@ struct MediaInfo: Identifiable {
             return MediaFormat(
                 id: id,
                 ext: f["ext"] as? String ?? "?",
+                width: (f["width"] as? NSNumber)?.intValue,
                 height: (f["height"] as? NSNumber)?.intValue,
                 fps: (f["fps"] as? NSNumber)?.doubleValue,
                 vcodec: f["vcodec"] as? String,

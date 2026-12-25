@@ -48,7 +48,7 @@ struct QuickOptions: View {
     }
 
     private var qualities: [VideoQuality] {
-        guard let top = info?.availableHeights.first else { return VideoQuality.allCases }
+        guard let top = info?.availableTiers.first else { return VideoQuality.allCases }
         // Show every tier up to the one that contains the source's top resolution.
         let ceiling = VideoQuality.allCases.filter { $0 != .best && $0.rawValue >= top }.map(\.rawValue).min() ?? top
         return VideoQuality.allCases.filter { $0 == .best || $0.rawValue <= ceiling }

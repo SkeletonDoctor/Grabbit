@@ -514,7 +514,7 @@ struct ComposerView: View {
         if let uploader = info.uploader { parts.append(uploader) }
         if info.isPlaylist { parts.append("\(info.entryCount) items") }
         if let duration = info.durationText { parts.append(duration) }
-        if let top = info.availableHeights.first { parts.append("Up to \(String(top))p") }
+        if let top = info.topQuality { parts.append("Up to \(top)") }
         if let views = info.viewCount { parts.append(views.formatted(.number.notation(.compactName)) + " views") }
         return parts.joined(separator: " · ")
     }

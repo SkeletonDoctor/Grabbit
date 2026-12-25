@@ -200,19 +200,18 @@ enum YTDLP {
             a += ["--ffmpeg-location", ffmpeg]
         }
 
-        let heightFilter = o.quality == .best ? "" : "[height<=\(o.quality.rawValue)]"
         var isVideo = true
         var thumbnailOK = true
 
         switch o.mode {
         case .video:
-            a += ["-f", heightFilter.isEmpty ? "bv*+ba/b" : "bv*\(heightFilter)+ba/b\(heightFilter)/bv*+ba/b"]
+            a += ["-f", "bv*+ba/b"]
             a += ["--merge-output-format", o.container.rawValue]
             a += sortArgs(for: o)
             thumbnailOK = o.container != .webm
 
         case .videoOnly:
-            a += ["-f", heightFilter.isEmpty ? "bv*/b" : "bv*\(heightFilter)/bv*/b"]
+            a += ["-f", "bv*/b"]
             a += ["--remux-video", o.container.rawValue]
             a += sortArgs(for: o)
             thumbnailOK = o.container != .webm
@@ -290,9 +289,12 @@ enum YTDLP {
     }
 
     private static func sortArgs(for o: DownloadOptions) -> [String] {
-        if o.preferH264 { return ["-S", "vcodec:h264,res,acodec:m4a"] }
-        if o.container == .webm { return ["-S", "vcodec:vp9,acodec:opus"] }
-        return []
+        // "res:1080" takes the best one up to 1080, measured on the shorter side, so it means the same
+        // for wide, square and vertical video. A height filter would turn a vertical 1080p video into 606×1080.
+        let res = o.quality == .best ? "res" : "res:\(o.quality.rawValue)"
+        if o.preferH264 { return ["-S", "vcodec:h264,\(res),acodec:m4a"] }
+        if o.container == .webm { return ["-S", "vcodec:vp9,\(res),acodec:opus"] }
+        return o.quality == .best ? [] : ["-S", res]
     }
 
     /// A copy-pasteable shell rendering of the command.
