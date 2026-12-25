@@ -77,12 +77,14 @@ struct GrabbitApp: App {
                 }
                 .disabled(Updater.shared.isBusy)
             }
+            PlaybackCommands(player: player)
         }
 
         MenuBarExtra(isInserted: $settings.showMenuBarIcon) {
             MenuBarView()
                 .environment(settings)
                 .environment(manager)
+                .environment(player)
         } label: {
             Image(systemName: manager.activeCount > 0 ? "arrow.down.circle.fill" : "arrow.down.circle")
         }

@@ -25,6 +25,12 @@ final class DownloadItem: Identifiable {
             default: return false
             }
         }
+        var needsAttention: Bool {
+            switch self {
+            case .failed, .cancelled: return true
+            default: return false
+            }
+        }
     }
 
     let id: UUID
@@ -44,6 +50,14 @@ final class DownloadItem: Identifiable {
     var playlistIndex: Int?
     var playlistCount: Int?
     var outputFiles: [URL] = []
+    /// Everything this download should get, when it is an album or playlist.
+    var entries: [PlaylistEntry] = []
+    /// Which entry each file came from, by path.
+    var entryIndexes: [String: Int] = [:]
+    /// How many entries couldn't be downloaded although the rest was.
+    var missed = 0
+    /// Links pasted together share this, and are shown together.
+    var batch: UUID?
     var log: [String] = []
 
     @ObservationIgnored var process: Process?
@@ -57,6 +71,17 @@ final class DownloadItem: Identifiable {
         self.thumbnail = thumbnail
         self.options = options
         self.arguments = arguments
+    }
+
+    var isCollection: Bool { options.includePlaylist || entries.count > 1 || outputFiles.count > 1 }
+
+    /// Progress of the whole download; `progress` alone starts over with every song of an album.
+    var fraction: Double {
+        guard isCollection, !status.isDone else { return progress }
+        let total = entries.isEmpty ? (playlistCount ?? 0) : entries.count
+        guard total > 0, let current = playlistIndex else { return total > 0 ? 0 : progress }
+        let position = entries.firstIndex { $0.index == current } ?? min(current, total) - 1
+        return min(1, (Double(position) + progress) / Double(total))
     }
 
     var summary: String {
@@ -93,8 +118,8 @@ final class DownloadManager {
         let pending = items.filter { !$0.status.isDone }
         guard !pending.isEmpty else { return nil }
         let sum = pending.reduce(0.0) { total, item in
-            if case .processing = item.status { return total + 1 }
-            return total + item.progress
+            if case .processing = item.status, !item.isCollection { return total + 1 }
+            return total + item.fraction
         }
         return sum / Double(pending.count)
     }
@@ -103,13 +128,37 @@ final class DownloadManager {
         items.reduce(0) { $0 + (($1.status == .downloading ? $1.speed : nil) ?? 0) }
     }
 
-    func enqueue(url: String, info: MediaInfo?, options: DownloadOptions) {
+    /// Several links at once, kept together in the list.
+    func enqueue(batch links: [(url: String, info: MediaInfo?)], options: DownloadOptions) {
+        let batch = UUID()
+        for link in links {
+            var o = Self.adapted(options, for: link.url)
+            if link.info?.isPlaylist == true { o.includePlaylist = true }
+            if link.info?.isAudioOnly == true, o.mode != .audio { o.mode = .audio }
+            enqueue(url: link.url, info: link.info, options: o, batch: batch)
+        }
+    }
+
+    func enqueue(url: String, info: MediaInfo?, options: DownloadOptions, batch: UUID? = nil) {
         let args = YTDLP.downloadArguments(url: url, options: options, formats: info?.formats ?? [], settings: settings)
         let item = DownloadItem(url: url, title: info?.title ?? url, thumbnail: info?.thumbnail, options: options, arguments: args)
+        item.batch = batch
+        if let info { item.entries = Self.wanted(info.entries, options) }
         items.insert(item, at: 0)
         if info == nil { resolveMetadata(for: item) }
         pump()
         didChange()
+    }
+
+    private static func wanted(_ entries: [PlaylistEntry], _ options: DownloadOptions) -> [PlaylistEntry] {
+        guard options.includePlaylist else { return [] }
+        guard let items = options.playlistItems else { return entries }
+        let chosen = items.split(separator: ",").compactMap { part -> ClosedRange<Int>? in
+            let ends = part.split(separator: "-").compactMap { Int($0) }
+            guard let low = ends.first, let high = ends.last, low <= high else { return nil }
+            return low...high
+        }
+        return entries.filter { entry in chosen.contains { $0.contains(entry.index) } }
     }
 
     /// One-step download with the last-used settings (menu bar, clipboard).
@@ -123,6 +172,8 @@ final class DownloadManager {
     /// Options for a link queued without a preview: no custom stream, and audio for audio-only sites.
     static func adapted(_ options: DownloadOptions, for url: String) -> DownloadOptions {
         var o = options
+        o.includePlaylist = YTDLP.isCollectionLink(url)
+        o.playlistItems = nil
         if o.mode == .custom { o.mode = .video }
         if MediaSite.match(url)?.audioOnly == true, o.mode != .audio { o.mode = .audio }
         return o
@@ -141,6 +192,7 @@ final class DownloadManager {
             else { return }
             item.title = info.title
             item.thumbnail = info.thumbnail
+            item.entries = Self.wanted(info.entries, item.options)
             self.saveHistory()
         }
     }
@@ -160,9 +212,15 @@ final class DownloadManager {
     func retry(_ item: DownloadItem) {
         guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
         let copy = DownloadItem(url: item.url, title: item.title, thumbnail: item.thumbnail, options: item.options, arguments: item.arguments)
+        copy.entries = item.entries
+        copy.batch = item.batch
         items[idx] = copy
         pump()
         didChange()
+    }
+
+    func retryFailed() {
+        for item in items where item.status.needsAttention || item.missed > 0 { retry(item) }
     }
 
     func remove(_ item: DownloadItem) {
@@ -286,9 +344,16 @@ final class DownloadManager {
             guard f.count >= 2, f[0] == "started" else { return }
             if case .cancelled = item.status { return }
             item.status = .processing(Self.describe(postprocessor: f[1]))
+        } else if line.hasPrefix(YTDLP.legacyFilePrefix) {
+            let file = URL(fileURLWithPath: String(line.dropFirst(YTDLP.legacyFilePrefix.count)))
+            if !item.outputFiles.contains(file) { item.outputFiles.append(file) }
         } else if line.hasPrefix(YTDLP.filePrefix) {
-            let path = String(line.dropFirst(YTDLP.filePrefix.count))
-            item.outputFiles.append(URL(fileURLWithPath: path))
+            let parts = line.dropFirst(YTDLP.filePrefix.count).split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return }
+            let path = String(parts[1])
+            let file = URL(fileURLWithPath: path)
+            if !item.outputFiles.contains(file) { item.outputFiles.append(file) }
+            if let index = Int(parts[0]) { item.entryIndexes[path] = index }
             item.appendLog("Saved: \(path)")
         } else {
             item.appendLog(line)
@@ -299,10 +364,13 @@ final class DownloadManager {
         item.process = nil
         if case .cancelled = item.status {
             // keep
-        } else if exitCode == 0 {
+        } else if exitCode == 0 || (item.options.includePlaylist && !item.outputFiles.isEmpty) {
+            // yt-dlp reports failure when a single song of an album is missing; the others are fine.
             item.status = .finished
             item.progress = 1
-            notify(title: "Download complete", body: item.title)
+            let expected = item.entries.isEmpty ? (item.playlistCount ?? 0) : item.entries.count
+            item.missed = exitCode == 0 ? 0 : max(1, expected - item.outputFiles.count)
+            notify(title: item.missed > 0 ? "Downloaded, but \(item.missed) missing" : "Download complete", body: item.title)
         } else {
             let message = YTDLP.lastError(in: item.log.joined(separator: "\n")) ?? "yt-dlp exited with code \(exitCode)"
             item.status = .failed(YTDLP.explain(message, link: item.url, settings: settings))
@@ -328,6 +396,11 @@ final class DownloadManager {
         var state: String
         var message: String?
         var files: [String]
+        // Optional, so history written by older versions still loads.
+        var entries: [PlaylistEntry]?
+        var entryIndexes: [String: Int]?
+        var missed: Int?
+        var batch: UUID?
     }
 
     private static var historyURL: URL { AppSettings.supportDirectory.appendingPathComponent("history.json") }
@@ -364,7 +437,8 @@ final class DownloadManager {
             }()
             return Record(id: item.id, createdAt: item.createdAt, url: item.url, title: item.title, thumbnail: item.thumbnail,
                           options: item.options, arguments: item.arguments, state: state, message: message,
-                          files: item.outputFiles.map(\.path))
+                          files: item.outputFiles.map(\.path), entries: item.entries.isEmpty ? nil : item.entries,
+                          entryIndexes: item.entryIndexes.isEmpty ? nil : item.entryIndexes, missed: item.missed, batch: item.batch)
         }
         do {
             try FileManager.default.createDirectory(at: Self.historyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -381,6 +455,10 @@ final class DownloadManager {
             let item = DownloadItem(id: r.id, createdAt: r.createdAt, url: r.url, title: r.title, thumbnail: r.thumbnail,
                                     options: r.options, arguments: r.arguments)
             item.outputFiles = r.files.map { URL(fileURLWithPath: $0) }
+            item.entries = r.entries ?? []
+            item.entryIndexes = r.entryIndexes ?? [:]
+            item.missed = r.missed ?? 0
+            item.batch = r.batch
             switch r.state {
             case "finished": item.status = .finished; item.progress = 1
             case "failed": item.status = .failed(r.message ?? "Failed")

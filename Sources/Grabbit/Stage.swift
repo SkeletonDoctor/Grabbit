@@ -9,12 +9,21 @@ final class Stage {
     private(set) var fillsWindow = false
     @ObservationIgnored private var url: URL?
 
-    func show(_ newURL: URL?) async {
-        guard newURL != url else { return }
+    /// What to show, and whether it is only there for its colors (the cover of the music that is playing).
+    struct Picture: Equatable {
+        var url: URL?
+        var ambient = false
+    }
+    @ObservationIgnored private var ambient = false
+
+    func show(_ picture: Picture) async {
+        let newURL = picture.url
+        ambient = picture.ambient
+        guard newURL != url || (newURL != nil && image == nil) else { set(image); return }
         url = newURL
         guard let newURL else { set(nil); return }
         let data = try? await URLSession.shared.data(from: newURL).0
-        guard url == newURL else { return }   // another link was fetched meanwhile
+        guard url == newURL, !Task.isCancelled else { return }   // something else is being shown by now
         set(data.flatMap(NSImage.init(data:)))
     }
 
@@ -24,7 +33,7 @@ final class Stage {
         let height = new?.representations.map(\.pixelsHigh).max() ?? 0
         withAnimation(.easeInOut(duration: 0.6)) {
             image = new
-            fillsWindow = width >= 1000 && Double(width) >= Double(height) * 1.3
+            fillsWindow = !ambient && width >= 1000 && Double(width) >= Double(height) * 1.3
         }
     }
 }

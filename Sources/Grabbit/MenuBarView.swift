@@ -5,6 +5,7 @@ import SwiftUI
 struct MenuBarView: View {
     @Environment(DownloadManager.self) private var manager
     @Environment(AppSettings.self) private var settings
+    @Environment(Player.self) private var player
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @State private var copiedLink: String?
@@ -34,8 +35,8 @@ struct MenuBarView: View {
                                     GlassProgressBar(value: nil, tint: .purple)
                                     Text(what).font(.caption2).foregroundStyle(.secondary).fixedSize()
                                 } else {
-                                    GlassProgressBar(value: item.progress, tint: .red)
-                                    Text("\(Int(item.progress * 100))%")
+                                    GlassProgressBar(value: item.fraction, tint: .red)
+                                    Text("\(Int(item.fraction * 100))%")
                                         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                                         .frame(width: 30, alignment: .trailing)
                                 }
@@ -48,6 +49,8 @@ struct MenuBarView: View {
                 }
             }
 
+            if player.track != nil { MiniPlayer(expand: openMainWindow) }
+
             Divider()
 
             if let copiedLink {
@@ -56,11 +59,7 @@ struct MenuBarView: View {
                     self.copiedLink = nil
                 }
             }
-            row("Open Grabbit", symbol: "macwindow") {
-                openWindow(id: "main")
-                NSApp.activate(ignoringOtherApps: true)
-                dismiss()
-            }
+            row("Open Grabbit", symbol: "macwindow", action: openMainWindow)
             row("Open Download Folder", symbol: "folder") {
                 NSWorkspace.shared.open(settings.outputDirectory)
                 dismiss()
@@ -70,6 +69,12 @@ struct MenuBarView: View {
         .padding(14)
         .frame(width: 300)
         .onAppear { copiedLink = Self.linkOnClipboard() }
+    }
+
+    private func openMainWindow() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+        dismiss()
     }
 
     private var statusText: String {

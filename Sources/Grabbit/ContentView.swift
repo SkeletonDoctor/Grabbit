@@ -11,7 +11,14 @@ struct ContentView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            ComposerView(showQueue: $showQueue, stage: stage)
+            ZStack {
+                // Kept alive under the theater, so a half-finished choice survives watching something.
+                ComposerView(showQueue: $showQueue, stage: stage)
+                    .opacity(player.isTheater ? 0 : 1)
+                    .disabled(player.isTheater)
+                    .accessibilityHidden(player.isTheater)
+                if player.isTheater { TheaterControls().transition(.opacity) }
+            }
             if showQueue {
                 sidePane
                     .frame(width: 330)
@@ -20,24 +27,34 @@ struct ContentView: View {
         }
         .padding([.horizontal, .bottom], 14)
         .padding(.top, 4)
-        .background { StageBackground(stage: stage) }
+        .background {
+            ZStack {
+                StageBackground(stage: stage)
+                if player.isTheater {
+                    Color.black
+                    VideoHost(player: player, active: true)
+                }
+            }
+            .ignoresSafeArea()
+        }
         .hiddenToolbarBackground()
         .onChange(of: player.url) { _, url in
             // Video has to be seen; music gets the small player under the downloads.
             guard url != nil else { return }
             withAnimation {
                 if !player.isAudio { tab = .nowPlaying }
-                showQueue = true
+                showQueue = !player.isTheater
             }
+        }
+        .onChange(of: player.isTheater) { _, theater in
+            withAnimation { showQueue = !theater }
         }
         .onChange(of: manager.items.count) {
-            // Removing a download from the list also closes it in the player.
-            if let playing = player.url, !manager.items.contains(where: { $0.outputFiles.contains(playing) }) {
-                player.stop()
-            }
+            // Removing a download from the list also takes it out of the player.
+            player.keepOnly(Set(manager.items.flatMap(\.outputFiles)))
         }
-        // Closing the window leaves no controls on screen (the app can live on in the menu bar).
-        .onDisappear { player.pause() }
+        // Music plays on with the window closed (the menu bar and media keys control it); video has nowhere to show.
+        .onDisappear { if !player.isAudio { player.pause() } }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -68,7 +85,7 @@ struct ContentView: View {
             switch tab {
             case .downloads:
                 QueueView()
-                if player.url != nil {
+                if player.track != nil {
                     MiniPlayer { withAnimation { tab = .nowPlaying } }
                         .padding(12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))

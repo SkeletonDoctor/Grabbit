@@ -4,6 +4,7 @@ import SwiftUI
 struct ComposerView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(DownloadManager.self) private var manager
+    @Environment(Player.self) private var player
     @Binding var showQueue: Bool
     let stage: Stage
 
@@ -16,6 +17,8 @@ struct ComposerView: View {
     @State private var clipboardSuggestion: String?
     @State private var showCommand = false
     @State private var showExtras = false
+    @State private var excluded: Set<Int> = []   // playlist entries that are unticked
+    @State private var batch = BatchLoader()
     @State private var addedToast = false
     @State private var fetchTask: Task<Void, Never>?
     @State private var missingTools: [ToolInstaller.Tool] = []
@@ -32,7 +35,7 @@ struct ComposerView: View {
         return (scheme == "http" || scheme == "https") && u.host != nil
     }
     private var urlHasPlaylist: Bool {
-        !isBatch && (trimmedURL.contains("list=") || trimmedURL.contains("/playlist"))
+        !isBatch && (trimmedURL.contains("list=") || YTDLP.isCollectionLink(trimmedURL))
     }
     /// More than one link pasted → batch mode (everything queued with the same settings).
     private var batchURLs: [String] {
@@ -51,7 +54,14 @@ struct ComposerView: View {
     }
     private var canDownload: Bool {
         if isBatch { return options.mode != .custom }
+        if let info, !info.entries.isEmpty, chosenEntries.isEmpty { return false }
         return urlLooksValid && (options.mode != .custom || options.customFormatID != nil)
+    }
+
+    /// The fetched media's artwork; with nothing fetched, the colors of the music that is playing.
+    private var picture: Stage.Picture {
+        if let info, !isBatch { return .init(url: info.thumbnail) }
+        return .init(url: player.isAudio ? player.track?.artwork : nil, ambient: true)
     }
 
     /// Nothing pasted that we know anything about yet: the link field takes the middle of the window.
@@ -65,13 +75,16 @@ struct ComposerView: View {
             }
             urlBar
                 .layoutPriority(2)
-            if urlHasPlaylist && !trimmedURL.contains("/playlist") { playlistToggle }
+            if urlHasPlaylist && !YTDLP.isCollectionLink(trimmedURL) { playlistToggle }
             if let clipboardSuggestion, urlText.isEmpty { clipboardChip(clipboardSuggestion) }
             updateBanner
             if !missingTools.isEmpty { dependencyBanner }
             if let errorText { errorBanner(errorText) }
-            if isBatch { BatchCard(urls: batchURLs) }
-            if !isEmpty, !isBatch, let image = stage.image, !stage.fillsWindow {
+            if isBatch {
+                BatchPane(urls: batchURLs, loader: batch, remove: removeFromBatch)
+            } else if let info, !info.entries.isEmpty {
+                PlaylistPane(info: info, excluded: $excluded)
+            } else if !isEmpty, let image = stage.image, !stage.fillsWindow {
                 artwork(image)
             } else {
                 Spacer(minLength: 0)
@@ -82,10 +95,14 @@ struct ComposerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: isEmpty)
-        .task(id: isBatch ? nil : info?.thumbnail) { await stage.show(isBatch ? nil : info?.thumbnail) }
+        .task(id: batchURLs) {
+            if settings.autoFetchOnPaste { await batch.load(batchURLs, settings: settings) }
+        }
+        .task(id: picture) { await stage.show(picture) }
         .onAppear {
             options = settings.lastOptions
             options.includePlaylist = false
+            options.playlistItems = nil
             options.customFormatID = nil
             if options.mode == .custom { options.mode = .video }   // needs a fetched link
             urlFocused = true
@@ -106,7 +123,7 @@ struct ComposerView: View {
             }
         }
         .onChange(of: options.includePlaylist) { _, _ in
-            if info != nil { fetch() }
+            if info != nil || isFetching { fetch() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             checkClipboard()
@@ -221,7 +238,7 @@ struct ComposerView: View {
                         .font(.title3)
                         .contentTransition(.symbolEffect(.replace))
                     TextField("Paste a link — or several, one per line", text: $urlText, axis: .vertical)
-                        .lineLimit(1...5)
+                        .lineLimit(1...(isBatch ? 2 : 4))
                         .textFieldStyle(.plain)
                         .font(.title3)
                         .focused($urlFocused)
@@ -455,7 +472,9 @@ struct ComposerView: View {
     private var downloadButtonTitle: String {
         if isBatch { return "Download \(batchURLs.count) Links" }
         if options.includePlaylist || (info?.isPlaylist ?? false) {
-            return info.map { "Download \($0.entryCount) Items" } ?? "Download Playlist"
+            guard let info, !info.entries.isEmpty else { return "Download Playlist" }
+            let n = chosenEntries.count
+            return "Download \(n) \(info.isAlbum ? "Song" : "Item")\(n == 1 ? "" : "s")"
         }
         switch options.mode {
         case .audio: return options.audioFormat == .best ? "Download Audio" : "Download \(options.audioFormat.rawValue.uppercased())"
@@ -470,15 +489,30 @@ struct ComposerView: View {
 
     private var effectiveOptions: DownloadOptions {
         var o = options
-        if info?.isPlaylist == true { o.includePlaylist = true }
+        if info?.isPlaylist == true || YTDLP.isCollectionLink(trimmedURL) { o.includePlaylist = true }
+        if let info, chosenEntries.count < info.entries.count { o.playlistItems = YTDLP.itemRanges(chosenEntries.map(\.index)) }
         return o
+    }
+
+    private var chosenEntries: [PlaylistEntry] {
+        info?.entries.filter { !excluded.contains($0.index) && !$0.isUnavailable } ?? []
+    }
+
+    private func removeFromBatch(_ url: String) {
+        withAnimation { urlText = batchURLs.filter { $0 != url }.joined(separator: "\n") }
     }
 
     // MARK: Actions
 
     private func scheduleAutoFetch() {
-        guard settings.autoFetchOnPaste else { return }
-        fetchTask?.cancel()
+        // The preview belongs to the link it was fetched for; never let it stand in for another one.
+        if trimmedURL != fetchedURL {
+            fetchTask?.cancel()
+            isFetching = false
+            errorText = nil
+            fetchedURL = nil
+            withAnimation { info = nil }
+        }
         if isBatch {
             if options.mode == .custom { options.mode = .video }
             info = nil
@@ -487,6 +521,8 @@ struct ComposerView: View {
             fetchedURL = nil
             return
         }
+        guard settings.autoFetchOnPaste else { return }
+        fetchTask?.cancel()
         let current = trimmedURL
         guard urlLooksValid, current != fetchedURL else { return }
         fetchTask = Task {
@@ -502,9 +538,10 @@ struct ComposerView: View {
             return
         }
         let target = trimmedURL
-        let playlist = options.includePlaylist || target.contains("/playlist")
+        let playlist = options.includePlaylist || YTDLP.isCollectionLink(target)
         fetchedURL = target
         errorText = nil
+        info = nil
         isFetching = true
         clipboardSuggestion = nil
         dismissedClipboardChange = NSPasteboard.general.changeCount
@@ -515,6 +552,7 @@ struct ComposerView: View {
                 guard !Task.isCancelled, target == trimmedURL else { return }
                 withAnimation(.spring(duration: 0.35)) {
                     info = result
+                    excluded = []
                     options.customFormatID = nil
                     if result.isPlaylist && options.mode == .custom { options.mode = .video }
                     isFetching = false
@@ -533,9 +571,8 @@ struct ComposerView: View {
     private func startDownload() {
         guard canDownload else { return }
         if isBatch {
-            var o = options
-            o.includePlaylist = false
-            for url in batchURLs { manager.enqueue(url: url, info: nil, options: DownloadManager.adapted(o, for: url)) }
+            manager.enqueue(batch: batchURLs.map { ($0, batch.info($0)) }, options: options)
+            reset()
         } else {
             manager.enqueue(url: trimmedURL, info: info, options: effectiveOptions)
         }
@@ -695,32 +732,5 @@ struct CommandSheet: View {
         }
         .padding(24)
         .frame(width: 640)
-    }
-}
-
-// MARK: - Batch card
-
-struct BatchCard: View {
-    let urls: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("\(urls.count) links — all will download with the settings below", systemImage: "square.stack.3d.down.right")
-                .font(.headline)
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(urls.prefix(6).enumerated()), id: \.offset) { i, url in
-                    HStack(spacing: 8) {
-                        Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 18, alignment: .trailing)
-                        Text(url).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                    }
-                    .font(.callout)
-                }
-                if urls.count > 6 {
-                    Text("and \(urls.count - 6) more…").font(.callout).foregroundStyle(.tertiary).padding(.leading, 26)
-                }
-            }
-        }
-        .card()
-        .transition(.opacity)
     }
 }

@@ -1,30 +1,31 @@
-import AVKit
 import SwiftUI
 
+/// The side pane's player: picture or cover, controls, and what comes next.
 struct NowPlayingView: View {
     @Environment(Player.self) private var player
-    /// Where the seek bar thumb is while it is being dragged; nil when it just follows playback.
-    @State private var scrub: Double?
+    @State private var hoveringVideo = false
 
     var body: some View {
-        if let url = player.url {
+        if let track = player.track {
             ScrollView {
-                VStack(spacing: 18) {
-                    stage
-                    VStack(spacing: 4) {
-                        Text(player.title)
+                VStack(spacing: 16) {
+                    stage(track)
+                    VStack(spacing: 3) {
+                        Text(track.title)
                             .font(.title3.weight(.semibold))
                             .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                        Text(subtitle(for: url))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                        Text(subtitle(track)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity)
-                    seekBar
-                    transport
-                    secondaryActions(url)
+                    SeekBar()
+                    Transport()
+                    HStack(spacing: 10) {
+                        VolumeControl()
+                        SpeedMenu()
+                        moreMenu(track)
+                    }
+                    upNext
                 }
                 .padding(16)
             }
@@ -39,202 +40,271 @@ struct NowPlayingView: View {
         }
     }
 
-    private func subtitle(for url: URL) -> String {
-        [player.source, url.pathExtension.uppercased()].filter { !$0.isEmpty }.joined(separator: " · ")
+    private func subtitle(_ track: Track) -> String {
+        [track.source, track.url.pathExtension.uppercased()].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    // MARK: Artwork or video
+    // MARK: Cover or picture
 
     @ViewBuilder
-    private var stage: some View {
-        if player.isAudio {
-            artwork
-                .frame(width: 220, height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+    private func stage(_ track: Track) -> some View {
+        if track.isAudio {
+            Artwork(url: track.artwork, width: 210, height: 210, cornerRadius: 24)
+                .background {
+                    // The cover's own colors glow around it.
+                    Artwork(url: track.artwork, width: 210, height: 210, cornerRadius: 24)
+                        .blur(radius: 34)
+                        .opacity(player.isPlaying ? 0.65 : 0.25)
+                }
                 .scaleEffect(player.isPlaying ? 1 : 0.92)
                 .animation(.spring(response: 0.45, dampingFraction: 0.7), value: player.isPlaying)
-                .padding(.top, 8)
-        } else {
-            VideoSurface(player: player.avPlayer)
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
-        }
-    }
-
-    private var artwork: some View {
-        AsyncImage(url: player.artwork) { phase in
-            if case .success(let image) = phase {
-                // Cover art is usually a wide video thumbnail: fill the square and crop the sides.
-                Color.clear.overlay(image.resizable().aspectRatio(contentMode: .fill))
-            } else {
-                brandGradient.overlay(
-                    Image(systemName: "music.note")
-                        .font(.system(size: 64, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.9)))
+                .padding(.top, 10)
+        } else if player.isTheater {
+            Button { withAnimation { player.setTheater(false) } } label: {
+                Label("Bring the video back here", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .font(.callout)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 90)
+                    .contentShape(Rectangle())
             }
-        }
-    }
-
-    // MARK: Seek bar
-
-    private var seekBar: some View {
-        let length = max(player.duration, 0.1)
-        let shown = scrub ?? min(player.position, length)
-        return VStack(spacing: 2) {
-            Slider(value: Binding(get: { shown }, set: { scrub = $0 }), in: 0...length) { editing in
-                if !editing, let scrub {
-                    player.seek(to: scrub)
-                    self.scrub = nil
-                }
-            }
-            .controlSize(.small)
-            .tint(.red)
-            .disabled(player.duration <= 0)
-            HStack {
-                Text(Self.clock(shown))
-                Spacer()
-                Text(player.duration > 0 ? "-" + Self.clock(player.duration - shown) : "--:--")
-            }
-            .font(.caption2.monospacedDigit())
+            .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-        }
-    }
-
-    static func clock(_ seconds: Double) -> String {
-        let total = Int(max(0, seconds).rounded(.down))
-        let (h, m, s) = (total / 3600, total / 60 % 60, total % 60)
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
-    }
-
-    // MARK: Buttons
-
-    private var transport: some View {
-        GlassGroup(spacing: 14) {
-            HStack(spacing: 14) {
-                roundButton("gobackward.15", size: 40, help: "Back 15 seconds") { player.skip(-15) }
-                Button { player.toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title2)
-                        .foregroundStyle(.white)
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 58, height: 58)
-                        .contentShape(Circle())
+        } else {
+            VideoHost(player: player, active: !player.isTheater)
+                .background(.black)
+                .aspectRatio(max(player.aspectRatio, 0.75), contentMode: .fit)
+                .overlay {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture(count: 2) { withAnimation { player.setTheater(true) } }
+                        .onTapGesture { player.toggle() }
                 }
-                .buttonStyle(.plain)
-                .glass(Circle(), tint: .red.opacity(0.85), interactive: true)
-                .help(player.isPlaying ? "Pause" : "Play")
-                roundButton("goforward.15", size: 40, help: "Forward 15 seconds") { player.skip(15) }
-            }
-        }
-    }
-
-    private func secondaryActions(_ url: URL) -> some View {
-        GlassGroup(spacing: 8) {
-            HStack(spacing: 8) {
-                pill("Open in Default App", symbol: "arrow.up.forward.app") { player.openInDefaultApp() }
-                roundButton("magnifyingglass", size: 30, help: "Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                }
-                roundButton("stop.fill", size: 30, help: "Stop and close") { player.stop() }
-            }
-        }
-    }
-
-    private func roundButton(_ symbol: String, size: CGFloat, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(size > 34 ? .title3 : .caption.weight(.semibold))
-                .frame(width: size, height: size)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glass(Circle(), interactive: true)
-        .help(help)
-    }
-
-    private func pill(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .glass(Capsule(), interactive: true)
-    }
-}
-
-/// What is playing, in one line under the downloads. Clicking it opens Now Playing.
-struct MiniPlayer: View {
-    let expand: () -> Void
-    @Environment(Player.self) private var player
-
-    var body: some View {
-        VStack(spacing: 9) {
-            HStack(spacing: 11) {
-                Button(action: expand) {
-                    HStack(spacing: 11) {
-                        AsyncImage(url: player.artwork) { phase in
-                            if case .success(let image) = phase {
-                                Color.clear.overlay(image.resizable().aspectRatio(contentMode: .fill))
-                            } else {
-                                brandGradient.overlay(Image(systemName: "music.note").foregroundStyle(.white))
+                .overlay(alignment: .topTrailing) {
+                    HStack(spacing: 6) {
+                        if player.surface.canPictureInPicture {
+                            RoundGlassButton(symbol: "pip.enter", help: "Picture in picture", size: 30) {
+                                player.surface.togglePictureInPicture()
                             }
                         }
-                        .frame(width: 42, height: 42)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(player.title).font(.callout.weight(.semibold)).lineLimit(1)
-                            Text(player.duration > 0
-                                 ? "\(NowPlayingView.clock(player.position)) of \(NowPlayingView.clock(player.duration))"
-                                 : player.source)
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        RoundGlassButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Fill the window", size: 30) {
+                            withAnimation { player.setTheater(true) }
                         }
-                        Spacer(minLength: 0)
                     }
-                    .contentShape(Rectangle())
+                    .padding(8)
+                    .opacity(hoveringVideo || !player.isPlaying ? 1 : 0.55)
                 }
-                .buttonStyle(.plain)
-                .help("Open Now Playing")
-                Button { player.toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .foregroundStyle(.white)
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 38, height: 38)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glass(Circle(), tint: .red.opacity(0.85), interactive: true)
-                .help(player.isPlaying ? "Pause" : "Play")
-            }
-            GlassProgressBar(value: player.duration > 0 ? min(player.position / player.duration, 1) : 0, tint: .red)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
+                .onHover { hoveringVideo = $0 }
         }
-        .padding(11)
-        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func moreMenu(_ track: Track) -> some View {
+        Menu {
+            Button("Open in Default App") { player.openInDefaultApp() }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([track.url]) }
+            Divider()
+            Button("Stop") { withAnimation { player.stop() } }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.caption.weight(.semibold))
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .glass(Circle(), interactive: true)
+        .fixedSize()
+        .help("More")
+        .accessibilityLabel("More")
+    }
+
+    // MARK: Up Next
+
+    private var upNext: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("Up Next").font(.headline)
+                Spacer()
+                RoundGlassButton(symbol: "shuffle", help: player.shuffle ? "Shuffle is on" : "Shuffle", size: 28, isOn: player.shuffle) {
+                    withAnimation { player.toggleShuffle() }
+                }
+                RoundGlassButton(symbol: player.repeatMode == .one ? "repeat.1" : "repeat", help: repeatHelp,
+                                 size: 28, isOn: player.repeatMode != .off) { player.cycleRepeat() }
+            }
+            .padding(.bottom, 4)
+            if player.upNext.isEmpty {
+                Text(player.repeatMode == .off ? "Nothing else is lined up." : "Starts over when this ends.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                LazyVStack(spacing: 2) {
+                    ForEach(player.upNext) { QueueTrackRow(track: $0) }
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private var repeatHelp: String {
+        switch player.repeatMode {
+        case .off: return "Repeat"
+        case .all: return "Repeating everything"
+        case .one: return "Repeating this one"
+        }
     }
 }
 
-/// AppKit's player view: unlike SwiftUI's `VideoPlayer` it can offer a full-screen button, which
-/// matters here because the sidebar is narrow.
-private struct VideoSurface: NSViewRepresentable {
-    let player: AVPlayer
+private struct QueueTrackRow: View {
+    let track: Track
+    @Environment(Player.self) private var player
+    @State private var hovering = false
 
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.player = player
-        // The system bar only shows while the pointer is over the video; it adds volume and full screen
-        // to the always-visible controls below.
-        view.controlsStyle = .inline
-        view.showsFullScreenToggleButton = true
-        view.videoGravity = .resizeAspect
-        return view
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { player.jump(to: track) } label: {
+                HStack(spacing: 10) {
+                    Artwork(url: track.artwork, symbol: track.isAudio ? "music.note" : "film", width: 34, height: 34, cornerRadius: 8)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(track.title).font(.callout).lineLimit(1)
+                        Text(track.source).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if hovering {
+                Button { withAnimation { player.removeFromQueue(track) } } label: {
+                    Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Remove from Up Next")
+                .accessibilityLabel("Remove from Up Next")
+            }
+        }
+        .padding(6)
+        .background(.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Play Now") { player.jump(to: track) }
+            Button("Remove from Up Next") { player.removeFromQueue(track) }
+        }
+    }
+}
+
+// MARK: - Theater
+
+/// Controls floating over a video that fills the window. They fade away while nobody moves the pointer.
+struct TheaterControls: View {
+    @Environment(Player.self) private var player
+    @State private var visible = true
+    @State private var overBar = false
+    @State private var hideTask: Task<Void, Never>?
+
+    private var shown: Bool { visible || overBar || !player.isPlaying }
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
+            .onTapGesture { player.toggle() }
+            .onContinuousHover { phase in
+                if case .active = phase { wake() }
+            }
+            .overlay(alignment: .bottom) {
+                bar
+                    .opacity(shown ? 1 : 0)
+                    .offset(y: shown ? 0 : 12)
+                    .onHover { overBar = $0 }
+            }
+            .background { shortcuts }
+            .animation(.easeInOut(duration: 0.25), value: shown)
+            .onAppear(perform: wake)
+            .onDisappear { hideTask?.cancel() }
     }
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {
-        if view.player !== player { view.player = player }
+    private func wake() {
+        visible = true
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            visible = false
+            if player.isPlaying, !overBar { NSCursor.setHiddenUntilMouseMoves(true) }
+        }
+    }
+
+    private var bar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(player.title).font(.headline).lineLimit(1)
+                    Text(player.track?.source ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Transport(playSize: 48)
+                HStack(spacing: 8) {
+                    VolumeControl().frame(maxWidth: 110)
+                    SpeedMenu()
+                    if player.surface.canPictureInPicture {
+                        RoundGlassButton(symbol: "pip.enter", help: "Picture in picture", size: 30) {
+                            player.surface.togglePictureInPicture()
+                        }
+                    }
+                    RoundGlassButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Full screen", size: 30) {
+                        NSApp.keyWindow?.toggleFullScreen(nil)
+                    }
+                    RoundGlassButton(symbol: "sidebar.right", help: "Back to the side pane (esc)", size: 30) { leave() }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            SeekBar(inline: true)
+        }
+        .padding(16)
+        .frame(maxWidth: 940)
+        .pane(cornerRadius: 26)
+    }
+
+    private func leave() { withAnimation { player.setTheater(false) } }
+
+    /// The usual keys work here because nothing else can take typing.
+    private var shortcuts: some View {
+        Group {
+            Button("Play or Pause") { player.toggle() }.keyboardShortcut(.space, modifiers: [])
+            Button("Back 15 Seconds") { player.skip(-15); wake() }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Forward 15 Seconds") { player.skip(15); wake() }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Leave") { leave() }.keyboardShortcut(.cancelAction)
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Playback menu
+
+struct PlaybackCommands: Commands {
+    let player: Player
+
+    var body: some Commands {
+        CommandMenu("Playback") {
+            let idle = player.track == nil
+            Group {
+                Button(player.isPlaying ? "Pause" : "Play") { player.toggle() }.keyboardShortcut("p")
+                Button("Next") { player.next() }.keyboardShortcut(.rightArrow, modifiers: [.command, .option]).disabled(!player.hasNext)
+                Button("Previous") { player.previous() }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                Divider()
+                Button("Forward 15 Seconds") { player.skip(15) }.keyboardShortcut("]", modifiers: [.command, .option])
+                Button("Back 15 Seconds") { player.skip(-15) }.keyboardShortcut("[", modifiers: [.command, .option])
+                Divider()
+                Button("Volume Up") { player.volume = min(1, player.volume + 0.1) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Volume Down") { player.volume = max(0, player.volume - 0.1) }.keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Divider()
+                Button(player.isTheater ? "Video in Side Pane" : "Video Fills Window") { withAnimation { player.setTheater(!player.isTheater) } }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                    .disabled(player.isAudio)
+                Button("Stop") { withAnimation { player.stop() } }.keyboardShortcut(".")
+            }
+            .disabled(idle)
+        }
     }
 }

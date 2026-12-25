@@ -33,7 +33,8 @@ After that you never need to come back here: the app updates itself.
 - Audio as MP3, M4A, Opus, FLAC, WAV or the original stream, 128–320 kbps or best VBR
 - Extras: cover art, metadata, chapters, subtitles (including auto-generated), SponsorBlock removal (YouTube), download only a time range
 - Whole playlists and albums into their own folder, with numbered files and track-number tags so players keep the running order
-- Batch mode: paste several links, one per line, and queue them all at once
+- Pick just the songs or videos you want from an album or playlist
+- Paste several links, one per line, see what each one is, and queue them all at once
 - Browser cookies for age-restricted or members-only videos, optional speed limit
 - Estimated file size before you download, and a button that shows the exact yt-dlp command
 
@@ -41,7 +42,14 @@ After that you never need to come back here: the app updates itself.
 - Live progress, speed and ETA per download and for the whole queue
 - Cancel, retry, reveal in Finder, per-download log; drag finished files straight out of the list
 - History survives a relaunch, and interrupted downloads resume with Retry
-- **Now Playing** tab: press play on a finished download to listen or watch right in the app, with cover art, a seek bar and skip buttons; formats macOS can't play (WebM, MKV) open in your default player
+- Albums, playlists and links pasted together stay together in the list, with the state of every song; a missing one doesn't fail the rest
+- Search, filter by video or music, and grouping by day
+
+**Built-in player**
+- Up Next from your downloads, with albums in order, shuffle, repeat and playback speed
+- Video in the side pane, filling the window, full screen, or picture in picture
+- Media keys and Control Center work, and music keeps playing with the window closed (controls in the menu bar)
+- Formats macOS can't play (WebM, MKV) open in your default player
 
 **In the background**
 - Menu bar item with live progress and one-click download of a copied link
@@ -73,6 +81,11 @@ The app must live in a folder you can write to (such as Applications) for update
 | ⌘↩ | Download |
 | ⇧⌘V | Paste and fetch |
 | ⌘J | Show or hide the queue |
+| ⌘P | Play or pause |
+| ⌥⌘→ / ⌥⌘← | Next / previous |
+| ⌥⌘] / ⌥⌘[ | Forward / back 15 seconds |
+| ⌥⌘↑ / ⌥⌘↓ | Volume |
+| ⇧⌘F | Video fills the window (then space, ← →, esc) |
 | ⌘, | Settings |
 
 ## Build from source

@@ -14,8 +14,16 @@ struct MediaFormat: Identifiable, Hashable {
     let filesize: Int64?
     let note: String?
 
-    var hasVideo: Bool { (vcodec ?? "none") != "none" }
-    var hasAudio: Bool { (acodec ?? "none") != "none" }
+    // "none" means there is no such stream; a missing codec only means the site didn't say (direct
+    // links to files, for one), so then the kind of file decides.
+    var hasVideo: Bool {
+        if let vcodec { return vcodec != "none" }
+        return height != nil || ["mp4", "m4v", "mov", "mkv", "webm", "flv", "avi", "ts", "3gp"].contains(ext.lowercased())
+    }
+    var hasAudio: Bool {
+        if let acodec { return acodec != "none" }
+        return vcodec == nil || vcodec == "none"
+    }
 
     var kindLabel: String {
         switch (hasVideo, hasAudio) {
@@ -51,6 +59,19 @@ struct MediaFormat: Identifiable, Hashable {
     }
 }
 
+/// One thing in an album or playlist.
+struct PlaylistEntry: Codable, Equatable, Identifiable {
+    /// Its place in the playlist, counting from 1.
+    let index: Int
+    let title: String
+    var duration: Double?
+    var thumbnail: URL?
+
+    var id: Int { index }
+    /// YouTube keeps placeholders for videos that can't be watched any more.
+    var isUnavailable: Bool { ["[Private video]", "[Deleted video]"].contains(title) }
+}
+
 struct MediaInfo: Identifiable {
     let id: String
     let title: String
@@ -63,6 +84,9 @@ struct MediaInfo: Identifiable {
     let formats: [MediaFormat]
     /// The page this media lives on (falls back to the link that was fetched).
     var pageURL: String = ""
+    /// Everything in it, when this is an album or playlist.
+    var entries: [PlaylistEntry] = []
+    var isAlbum = false
 
     /// True when there is nothing to see, only to hear (SoundCloud, Bandcamp, podcasts…).
     var isAudioOnly: Bool {
@@ -122,7 +146,9 @@ struct MediaInfo: Identifiable {
             throw YTDLPError.badOutput("Unexpected JSON from yt-dlp")
         }
         let type = obj["_type"] as? String
-        let entries = obj["entries"] as? [[String: Any]] ?? []
+        // One unavailable video is a null in the list; it must not hide the rest, or shift their numbers.
+        let slots = (obj["entries"] as? [Any] ?? []).map { $0 as? [String: Any] }
+        let entries = slots.compactMap { $0 }
         let isPlaylist = type == "playlist"
 
         var thumb = (obj["thumbnail"] as? String).flatMap(URL.init(string:))
@@ -156,18 +182,38 @@ struct MediaInfo: Identifiable {
             )
         }
 
+        let rawTitle = obj["title"] as? String ?? "Untitled"
+        let page = (obj["webpage_url"] as? String) ?? (obj["original_url"] as? String) ?? ""
+        let isAlbum = isPlaylist && (rawTitle.hasPrefix("Album - ") || (obj["id"] as? String ?? "").hasPrefix("OLAK5uy_")
+                                     || obj["album"] is String || page.contains("/album/"))
+
         return MediaInfo(
             id: obj["id"] as? String ?? UUID().uuidString,
-            title: obj["title"] as? String ?? "Untitled",
+            title: rawTitle.hasPrefix("Album - ") ? String(rawTitle.dropFirst(8)) : rawTitle,
             uploader: (obj["uploader"] as? String) ?? (obj["channel"] as? String) ?? (obj["creator"] as? String),
             duration: (obj["duration"] as? NSNumber)?.doubleValue,
             thumbnail: thumb,
             viewCount: (obj["view_count"] as? NSNumber)?.intValue,
             isPlaylist: isPlaylist,
-            entryCount: (obj["playlist_count"] as? Int) ?? entries.count,
+            entryCount: slots.isEmpty ? (obj["playlist_count"] as? Int ?? 0) : slots.count,
             formats: formats,
-            pageURL: (obj["webpage_url"] as? String) ?? (obj["original_url"] as? String) ?? ""
+            pageURL: page,
+            entries: isPlaylist ? slots.enumerated().map { entry(at: $0.offset + 1, from: $0.element) } : [],
+            isAlbum: isAlbum
         )
+    }
+
+    private static func entry(at index: Int, from obj: [String: Any]?) -> PlaylistEntry {
+        guard let obj else { return PlaylistEntry(index: index, title: "[Deleted video]") }
+        var title = obj["title"] as? String ?? ""
+        if title.isEmpty, let link = obj["url"] as? String, let slug = URL(string: link)?.lastPathComponent,
+           slug.contains(where: \.isLetter) {
+            title = slug.replacingOccurrences(of: "-", with: " ").capitalized   // SoundCloud lists only links
+        }
+        let thumbs = obj["thumbnails"] as? [[String: Any]]
+        let thumb = (obj["thumbnail"] as? String) ?? (thumbs?.last?["url"] as? String)
+        return PlaylistEntry(index: index, title: title.isEmpty ? "Item \(index)" : title,
+                             duration: (obj["duration"] as? NSNumber)?.doubleValue, thumbnail: thumb.flatMap(URL.init(string:)))
     }
 }
 
@@ -274,6 +320,8 @@ struct DownloadOptions: Codable, Equatable {
     var trimEnd: String = "00:01:00"
 
     var includePlaylist: Bool = false
+    /// Which parts of the playlist to get, as yt-dlp writes it ("1-3,7"); nil for all of it.
+    var playlistItems: String? = nil
 }
 
 func formatDuration(_ seconds: Double) -> String {

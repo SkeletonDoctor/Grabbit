@@ -161,7 +161,30 @@ enum YTDLP {
 
     static let progressPrefix = "YTDP|"
     static let postprocessPrefix = "YTPP|"
-    static let filePrefix = "YTFILE|"
+    static let filePrefix = "YTITEM|"
+    /// In the saved arguments of downloads made before 1.4, which can still be retried.
+    static let legacyFilePrefix = "YTFILE|"
+
+    /// The link itself is an album or playlist, not one video that happens to be in one.
+    static func isCollectionLink(_ link: String) -> Bool {
+        guard let parts = URLComponents(string: link) else { return false }
+        if ["/playlist", "/sets/", "/album/"].contains(where: parts.path.contains) { return true }
+        let names = Set((parts.queryItems ?? []).map(\.name))
+        return names.contains("list") && !names.contains("v") && parts.host?.hasSuffix("youtube.com") == true
+    }
+
+    /// [1, 2, 3, 7] → "1-3,7"
+    static func itemRanges(_ indexes: [Int]) -> String {
+        var ranges: [ClosedRange<Int>] = []
+        for i in indexes.sorted() {
+            if let last = ranges.last, i <= last.upperBound + 1 {
+                ranges[ranges.count - 1] = last.lowerBound...max(i, last.upperBound)
+            } else {
+                ranges.append(i...i)
+            }
+        }
+        return ranges.map { $0.count == 1 ? "\($0.lowerBound)" : "\($0.lowerBound)-\($0.upperBound)" }.joined(separator: ",")
+    }
 
     static func downloadArguments(url: String, options o: DownloadOptions, formats: [MediaFormat], settings: AppSettings) -> [String] {
         var a: [String] = []
@@ -171,7 +194,7 @@ enum YTDLP {
         a += ["--progress-template",
               "download:\(progressPrefix)%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(info.playlist_index)s|%(info.n_entries)s|%(info.vcodec)s"]
         a += ["--progress-template", "postprocess:\(postprocessPrefix)%(progress.status)s|%(progress.postprocessor)s"]
-        a += ["--print", "after_move:\(filePrefix)%(filepath)s"]
+        a += ["--print", "after_move:\(filePrefix)%(playlist_index)s|%(filepath)s"]
 
         if let ffmpeg = locate("ffmpeg", override: settings.ffmpegPath) {
             a += ["--ffmpeg-location", ffmpeg]
@@ -249,6 +272,7 @@ enum YTDLP {
         if !limit.isEmpty { a += ["--limit-rate", limit] }
         a.append(o.includePlaylist ? "--yes-playlist" : "--no-playlist")
         if o.includePlaylist {
+            if let items = o.playlistItems { a += ["--playlist-items", items] }
             // Albums: tag each file with its position so players keep the running order, and drop
             // the "Album - " prefix YouTube Music puts on album titles (it would name the folder).
             a += ["--parse-metadata", "playlist_index:%(track_number)s"]
