@@ -84,6 +84,13 @@ struct ComposerView: View {
                 .layoutPriority(2)
             if urlHasPlaylist && !YTDLP.isCollectionLink(trimmedURL) { playlistToggle }
             if let clipboardSuggestion, urlText.isEmpty { clipboardChip(clipboardSuggestion) }
+            if isEmpty, missingTools.isEmpty {
+                Text("Only download what you have the right to. Copyright stays with its owner.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .transition(.opacity)
+            }
             updateBanner
             if !missingTools.isEmpty { dependencyBanner }
             if let errorText { errorBanner(errorText) }

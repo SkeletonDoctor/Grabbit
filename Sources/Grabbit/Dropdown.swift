@@ -6,7 +6,9 @@ import SwiftUI
 final class Dropdown {
     struct Item {
         let title: String
-        let symbol: String
+        /// Nil in a list of choices, where that column shows a checkmark instead.
+        var symbol: String?
+        var isSelected = false
         var isDestructive = false
         var isEnabled = true
         let action: () -> Void
@@ -16,16 +18,18 @@ final class Dropdown {
         /// Where the button is, in window coordinates.
         let anchor: CGRect
         let label: String
+        /// Lines up with the left edge of the button instead of the right.
+        let leading: Bool
         /// Groups of items with a line between them.
         let sections: [[Item]]
     }
 
     fileprivate(set) var menu: Menu?
 
-    func open(_ sections: [[Item]], from anchor: CGRect, label: String) {
+    func open(_ sections: [[Item]], from anchor: CGRect, label: String, leading: Bool = false) {
         let sections = sections.filter { !$0.isEmpty }
         guard !sections.isEmpty else { return }
-        menu = Menu(anchor: anchor, label: label, sections: sections)
+        menu = Menu(anchor: anchor, label: label, leading: leading, sections: sections)
     }
 
     func close() { menu = nil }
@@ -34,6 +38,8 @@ final class Dropdown {
 /// A button that opens a drop-down with whatever `sections` says at that moment.
 struct DropdownButton<Label: View>: View {
     let name: String
+    var help: String?
+    var leading = false
     let sections: () -> [[Dropdown.Item]]
     @ViewBuilder var label: Label
     @Environment(Dropdown.self) private var dropdown
@@ -43,7 +49,7 @@ struct DropdownButton<Label: View>: View {
     private final class FrameBox { var rect = CGRect.zero }
 
     var body: some View {
-        Button { dropdown.open(sections(), from: frame.rect, label: name) } label: { label }
+        Button { dropdown.open(sections(), from: frame.rect, label: name, leading: leading) } label: { label }
             .buttonStyle(.plain)
             .background {
                 GeometryReader { g in
@@ -52,7 +58,7 @@ struct DropdownButton<Label: View>: View {
                         .onChange(of: g.frame(in: .global)) { _, rect in frame.rect = rect }
                 }
             }
-            .help("More")
+            .help(help ?? name)
             .accessibilityLabel(name)
     }
 }
@@ -68,7 +74,7 @@ struct ContextMenuItems: View {
             ForEach(shown[s].indices, id: \.self) { i in
                 let item = shown[s][i]
                 Button(role: item.isDestructive ? .destructive : nil, action: item.action) {
-                    SwiftUI.Label(item.title, systemImage: item.symbol)
+                    SwiftUI.Label(item.title, systemImage: item.symbol ?? "circle")
                 }
                 .disabled(!item.isEnabled)
             }
@@ -106,10 +112,10 @@ private struct DropdownLayer: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onChange(of: g.size) { dropdown.close() }   // the button has moved
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.78), value: dropdown.menu == nil)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in dropdown.close() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { _ in dropdown.close() }
     }
 
     /// Under the button with their right edges lined up, or above it when there is no room below.
@@ -117,9 +123,9 @@ private struct DropdownLayer: View {
         let size = DropdownCard.size(of: menu), margin: CGFloat = 10
         let anchor = menu.anchor.offsetBy(dx: -window.minX, dy: -window.minY)
         let opensUp = anchor.maxY + 6 + size.height > window.height - margin
-        let x = min(max(anchor.maxX - size.width, margin), window.width - size.width - margin)
+        let x = min(max(menu.leading ? anchor.minX : anchor.maxX - size.width, margin), window.width - size.width - margin)
         let y = opensUp ? max(anchor.minY - 6 - size.height, margin) : anchor.maxY + 6
-        return (CGPoint(x: x, y: y), UnitPoint(x: 1, y: opensUp ? 1 : y / (y + size.height)))
+        return (CGPoint(x: x, y: y), UnitPoint(x: menu.leading ? x / (x + size.width) : 1, y: opensUp ? 1 : y / (y + size.height)))
     }
 }
 
@@ -134,7 +140,10 @@ private struct DropdownCard: View {
 
     static func size(of menu: Dropdown.Menu) -> CGSize {
         let rows = menu.sections.reduce(0) { $0 + $1.count }
-        return CGSize(width: 224, height: CGFloat(rows) * row + CGFloat(menu.sections.count - 1) * gap + inset * 2)
+        let font = NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .medium)
+        let text = menu.sections.joined().map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let width = max((text + 84).rounded(.up), menu.leading ? menu.anchor.width : 0, menu.leading ? 130 : 200)
+        return CGSize(width: width, height: CGFloat(rows) * row + CGFloat(menu.sections.count - 1) * gap + inset * 2)
     }
 
     private var items: [Dropdown.Item] { menu.sections.flatMap { $0 } }
@@ -182,7 +191,10 @@ private struct DropdownCard: View {
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            highlighted = items.firstIndex(where: \.isSelected)
+        }
         .onKeyPress(.downArrow) { move(1); return .handled }
         .onKeyPress(.upArrow) { move(-1); return .handled }
         .onKeyPress(keys: [.return, .space]) { _ in
@@ -199,12 +211,14 @@ private struct DropdownCard: View {
     private func row(_ item: Dropdown.Item, index: Int) -> some View {
         Button { choose(item) } label: {
             HStack(spacing: 11) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(item.isDestructive ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                Image(systemName: item.symbol ?? "checkmark")
+                    .font(.system(size: 13, weight: item.symbol == nil ? .bold : .semibold))
+                    .foregroundStyle(item.isDestructive || item.isSelected ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .frame(width: 20)
+                    .opacity(item.symbol == nil && !item.isSelected ? 0 : 1)
                 Text(item.title)
                     .font(.callout.weight(.medium))
+                    .monospacedDigit()
                     .foregroundStyle(item.isDestructive ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -216,6 +230,7 @@ private struct DropdownCard: View {
         .buttonStyle(.plain)
         .disabled(!item.isEnabled)
         .opacity(item.isEnabled ? 1 : 0.35)
+        .accessibilityAddTraits(item.isSelected ? .isSelected : [])
         .onHover { inside in
             if inside, item.isEnabled { highlighted = index } else if highlighted == index { highlighted = nil }
         }

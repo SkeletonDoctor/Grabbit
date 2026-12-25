@@ -148,47 +148,33 @@ struct GlassGroup<Content: View>: View {
 
 // MARK: - Controls
 
-/// A glass pull-down menu that replaces the stock pop-up button.
+/// The current choice in a glass capsule; clicking it drops down the others.
 struct GlassMenuPicker<Value: Hashable>: View {
+    /// What is being chosen, such as "Quality".
+    let name: String
     let options: [Value]
     @Binding var selection: Value
-    var icon: String? = nil
     let title: (Value) -> String
 
     var body: some View {
-        Menu {
-            ForEach(options, id: \.self) { option in
-                Button {
-                    withAnimation(.snappy) { selection = option }
-                } label: {
-                    if option == selection {
-                        Label(title(option), systemImage: "checkmark")
-                    } else {
-                        Text(title(option))
-                    }
-                }
-            }
-        } label: {
+        DropdownButton(name: "\(name): \(title(selection))", help: name, leading: true, sections: {
+            [options.map { option in
+                .init(title: title(option), isSelected: option == selection) { withAnimation(.snappy) { selection = option } }
+            }]
+        }) {
             HStack(spacing: 8) {
-                if let icon {
-                    Image(systemName: icon).foregroundStyle(.secondary)
-                }
-                Text(title(selection))
-                    .fontWeight(.medium)
-                Spacer(minLength: 6)
+                Text(title(selection)).font(.callout.weight(.medium))
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .contentShape(Capsule())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .glass(Capsule(), interactive: true)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

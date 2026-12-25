@@ -163,13 +163,11 @@ struct SpeedMenu: View {
     static func label(_ speed: Double) -> String { speed.formatted(.number.precision(.fractionLength(0...2))) + "×" }
 
     var body: some View {
-        @Bindable var player = player
-        Menu {
-            Picker("Speed", selection: $player.speed) {
-                ForEach(Player.speeds, id: \.self) { Text(Self.label($0)).tag($0) }
-            }
-            .pickerStyle(.inline)
-        } label: {
+        DropdownButton(name: "Playback speed: \(Self.label(player.speed))", help: "Playback speed", sections: {
+            [Player.speeds.map { speed in
+                .init(title: speed == 1 ? "Normal" : Self.label(speed), isSelected: speed == player.speed) { player.speed = speed }
+            }]
+        }) {
             Text(Self.label(player.speed))
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .tintedLabel(player.speed != 1)
@@ -177,12 +175,8 @@ struct SpeedMenu: View {
                 .frame(height: 28)
                 .contentShape(Capsule())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .glass(Capsule(), tint: player.speed == 1 ? nil : .red.opacity(0.85), interactive: true)
         .fixedSize()
-        .help("Playback speed")
     }
 }
 

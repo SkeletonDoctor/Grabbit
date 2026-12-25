@@ -330,7 +330,7 @@ private struct BatchRow: View {
                 .buttonStyle(.plain)
                 .help(isOpen ? "Hide links" : "Show links")
                 .accessibilityLabel(isOpen ? "Hide links" : "Show links")
-                DropdownButton(name: "More for these links", sections: { menuSections }) {
+                DropdownButton(name: "More for these links", help: "More", sections: { menuSections }) {
                     Image(systemName: "ellipsis")
                         .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(width: 24, height: 28).contentShape(Rectangle())
@@ -563,7 +563,7 @@ struct DownloadRow: View {
             }
             .rotationEffect(.degrees(showTracks ? 90 : 0))
         }
-        DropdownButton(name: "More for \(item.title)", sections: { menuSections }) {
+        DropdownButton(name: "More for \(item.title)", help: "More", sections: { menuSections }) {
             Image(systemName: "ellipsis")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.secondary)

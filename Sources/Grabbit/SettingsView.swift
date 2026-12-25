@@ -3,13 +3,14 @@ import SwiftUI
 
 /// Settings in the app's own look: the backdrop, glass cards, and the sliding pill to move between pages.
 struct SettingsView: View {
-    enum Page: String, CaseIterable { case general = "General", appearance = "Appearance", network = "Network", tools = "Tools", updates = "Updates" }
+    enum Page: String, CaseIterable { case general = "General", appearance = "Appearance", network = "Network", tools = "Tools", about = "About" }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = Page.general
     /// Which way the pages move: forward when going right along the pill.
     @State private var forward = true
     @State private var opening = false
+    @State private var dropdown = Dropdown()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,6 +33,7 @@ struct SettingsView: View {
             .clipped()
         }
         .frame(width: 620, height: 600)
+        .dropdownHost(dropdown)
         .background(Backdrop())
         .hiddenToolbarBackground()
         // macOS puts the cursor in the first text field, where a stray key would replace a file name template.
@@ -57,7 +59,7 @@ struct SettingsView: View {
         case .appearance: AppearanceSettings()
         case .network: NetworkSettings()
         case .tools: ToolsSettings()
-        case .updates: UpdateSettings()
+        case .about: AboutSettings()
         }
     }
 }
@@ -283,7 +285,7 @@ private struct NetworkSettings: View {
         SettingsCard(title: "Signed-in sites", symbol: "person.crop.circle.fill",
                      note: "Lets yt-dlp use your signed-in browser session. Instagram, private or age-restricted posts and members-only videos usually need this. Safari may require Full Disk Access for Grabbit.") {
             SettingsRow(title: "Use cookies from") {
-                GlassMenuPicker(options: CookieBrowser.allCases, selection: $settings.cookieBrowser) { $0.label }
+                GlassMenuPicker(name: "Use cookies from", options: CookieBrowser.allCases, selection: $settings.cookieBrowser) { $0.label }
                     .fixedSize()
             }
         }
@@ -395,7 +397,7 @@ private struct ToolsSettings: View {
     }
 }
 
-private struct UpdateSettings: View {
+private struct AboutSettings: View {
     @Environment(AppSettings.self) private var settings
     @State private var updater = Updater.shared
 
@@ -428,6 +430,18 @@ private struct UpdateSettings: View {
             SettingsToggle(title: "Download and install them", isOn: $settings.autoInstallUpdates)
                 .disabled(!settings.autoCheckUpdates)
             Link("Release notes on GitHub", destination: Updater.releasesPage).foregroundStyle(.red)
+        }
+        SettingsCard(title: "Copyright and disclaimer", symbol: "c.circle.fill") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Only download what you have the right to: your own work, work whose licence allows it or that is in the public domain, or with the owner's permission.")
+                Text("Everything you download still belongs to its copyright owner. You are responsible for how you use Grabbit, including following the law where you live and the terms of each site.")
+                Text("Grabbit isn't affiliated with or endorsed by YouTube, TikTok, Instagram, SoundCloud or any other site. Their names and logos are trademarks of their owners.")
+                Text("Downloads are handled by yt-dlp and ffmpeg, which are separate open-source projects. Grabbit is provided as is, without any warranty.")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
         }
     }
 

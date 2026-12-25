@@ -15,17 +15,14 @@ struct QuickOptions: View {
             .help(videoAvailable ? options.mode.subtitle : "This link is audio only")
         switch options.mode {
         case .video, .videoOnly:
-            GlassMenuPicker(options: qualities, selection: $options.quality) { $0.label }
-                .help("Quality")
+            GlassMenuPicker(name: "Quality", options: qualities, selection: $options.quality) { $0.label }
             containerPicker
         case .audio:
-            GlassMenuPicker(options: AudioFormat.allCases, selection: $options.audioFormat) {
+            GlassMenuPicker(name: "Format", options: AudioFormat.allCases, selection: $options.audioFormat) {
                 $0 == .best ? "Original" : $0.rawValue.uppercased()
             }
-            .help("Format")
             if options.audioFormat.isLossy {
-                GlassMenuPicker(options: AudioBitrate.allCases, selection: $options.audioBitrate) { $0.label }
-                    .help("Bitrate")
+                GlassMenuPicker(name: "Bitrate", options: AudioBitrate.allCases, selection: $options.audioBitrate) { $0.label }
             }
         case .custom:
             containerPicker
@@ -33,10 +30,9 @@ struct QuickOptions: View {
     }
 
     private var containerPicker: some View {
-        GlassMenuPicker(options: VideoContainer.allCases, selection: $options.container) {
+        GlassMenuPicker(name: "Container", options: VideoContainer.allCases, selection: $options.container) {
             $0.rawValue.uppercased()
         }
-        .help("Container")
     }
 
     private func available(_ mode: DownloadMode) -> Bool {

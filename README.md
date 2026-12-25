@@ -70,7 +70,7 @@ After that you never need to come back here: the app updates itself.
 
 Grabbit checks this repository's [releases](https://github.com/SkeletonDoctor/Grabbit/releases) when it starts and once a day after that. When a newer version exists it downloads it in the background, verifies it, and installs it the next time the app restarts or quits — a banner offers **Restart Now** if you'd rather not wait.
 
-Every release archive is signed with an Ed25519 key, and the app refuses anything whose signature doesn't match the public key built into it, so an update can only come from the maintainer. Both automatic checking and automatic installing can be turned off in **Settings → Updates**; **Grabbit → Check for Updates…** checks on demand.
+Every release archive is signed with an Ed25519 key, and the app refuses anything whose signature doesn't match the public key built into it, so an update can only come from the maintainer. Both automatic checking and automatic installing can be turned off in **Settings → About**; **Grabbit → Check for Updates…** checks on demand.
 
 The app must live in a folder you can write to (such as Applications) for updates to install.
 
@@ -108,6 +108,10 @@ The script builds a universal app, zips and signs it, and creates the GitHub rel
 
 If you fork this, generate your own key with `swift Scripts/sign_update.swift keygen` and put the printed public key and your repository name at the top of `Sources/Grabbit/Updater.swift`.
 
-## A note on use
+## Copyright and disclaimer
 
-Grabbit is a front-end for yt-dlp and isn't affiliated with any of the sites it works with. Download only what you have the right to download, and respect the terms of the sites you use it with.
+- **Only download what you have the right to:** your own work, work whose licence allows it or that is in the public domain, or with the owner's permission.
+- Everything you download still belongs to its copyright owner. You are responsible for how you use Grabbit, including following the law where you live and the terms of each site.
+- Grabbit doesn't get around copy protection (DRM), and hosts no content.
+- Grabbit isn't affiliated with or endorsed by YouTube, TikTok, Instagram, SoundCloud or any other site it works with. Their names and logos are trademarks of their owners.
+- Downloads are handled by [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org), which are separate open-source projects. Grabbit is provided as is, without any warranty.

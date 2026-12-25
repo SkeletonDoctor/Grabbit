@@ -190,11 +190,12 @@ private struct QueueTrackRow: View {
 /// Controls floating over a video that fills the window. They fade away while nobody moves the pointer.
 struct TheaterControls: View {
     @Environment(Player.self) private var player
+    @Environment(Dropdown.self) private var dropdown
     @State private var visible = true
     @State private var overBar = false
     @State private var hideTask: Task<Void, Never>?
 
-    private var shown: Bool { visible || overBar || !player.isPlaying }
+    private var shown: Bool { visible || overBar || !player.isPlaying || dropdown.menu != nil }
 
     var body: some View {
         Color.clear
@@ -210,7 +211,9 @@ struct TheaterControls: View {
                     .offset(y: shown ? 0 : 12)
                     .onHover { overBar = $0 }
             }
-            .background { shortcuts }
+            // An open menu takes these keys itself: escape should close it, not leave the theater.
+            .background { shortcuts.disabled(dropdown.menu != nil) }
+            .onChange(of: dropdown.menu == nil) { wake() }
             .animation(.easeInOut(duration: 0.25), value: shown)
             .onAppear(perform: wake)
             .onDisappear { hideTask?.cancel() }
