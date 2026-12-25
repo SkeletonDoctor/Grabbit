@@ -168,6 +168,56 @@ struct NowPlayingView: View {
     }
 }
 
+/// What is playing, in one line under the downloads. Clicking it opens Now Playing.
+struct MiniPlayer: View {
+    let expand: () -> Void
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        VStack(spacing: 9) {
+            HStack(spacing: 11) {
+                Button(action: expand) {
+                    HStack(spacing: 11) {
+                        AsyncImage(url: player.artwork) { phase in
+                            if case .success(let image) = phase {
+                                Color.clear.overlay(image.resizable().aspectRatio(contentMode: .fill))
+                            } else {
+                                brandGradient.overlay(Image(systemName: "music.note").foregroundStyle(.white))
+                            }
+                        }
+                        .frame(width: 42, height: 42)
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(player.title).font(.callout.weight(.semibold)).lineLimit(1)
+                            Text(player.duration > 0
+                                 ? "\(NowPlayingView.clock(player.position)) of \(NowPlayingView.clock(player.duration))"
+                                 : player.source)
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open Now Playing")
+                Button { player.toggle() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .foregroundStyle(.white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 38, height: 38)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glass(Circle(), tint: .red.opacity(0.85), interactive: true)
+                .help(player.isPlaying ? "Pause" : "Play")
+            }
+            GlassProgressBar(value: player.duration > 0 ? min(player.position / player.duration, 1) : 0, tint: .red)
+        }
+        .padding(11)
+        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
 /// AppKit's player view: unlike SwiftUI's `VideoPlayer` it can offer a full-screen button, which
 /// matters here because the sidebar is narrow.
 private struct VideoSurface: NSViewRepresentable {

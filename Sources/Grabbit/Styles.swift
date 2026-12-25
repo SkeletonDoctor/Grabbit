@@ -181,6 +181,7 @@ struct GlassSegmented<Value: Hashable & Sendable>: View {
     let options: [Value]
     @Binding var selection: Value
     var tint: Color = .red
+    var isAvailable: (Value) -> Bool = { _ in true }
     let title: (Value) -> String
     @Namespace private var ns
     @Environment(\.isEnabled) private var isEnabled
@@ -211,6 +212,9 @@ struct GlassSegmented<Value: Hashable & Sendable>: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .disabled(!isAvailable(option))
+                    .opacity(isAvailable(option) ? 1 : 0.4)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .padding(3)
@@ -268,22 +272,6 @@ struct GlassField: View {
             .padding(.vertical, 7)
             .frame(width: width)
             .glass(Capsule())
-    }
-}
-
-struct SectionHeader: View {
-    let title: String
-    var symbol: String? = nil
-    var body: some View {
-        HStack(spacing: 6) {
-            if let symbol { Image(systemName: symbol) }
-            Text(title)
-        }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .textCase(.uppercase)
-        .tracking(0.6)
-        .padding(.leading, 6)
     }
 }
 

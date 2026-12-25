@@ -1,80 +1,49 @@
 import SwiftUI
 
-// MARK: - Mode tiles
+// MARK: - Quick options
 
-struct ModePicker: View {
-    @Binding var mode: DownloadMode
+/// The choices made on nearly every download, as one row of glass controls.
+struct QuickOptions: View {
+    @Binding var options: DownloadOptions
+    let info: MediaInfo?
     var customAvailable: Bool
     /// False for audio-only sources, where the video modes can't produce anything.
     var videoAvailable = true
-    @Namespace private var ns
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "What do you want?")
-            GlassGroup(spacing: 14) {
-                HStack(spacing: 12) {
-                    ForEach(DownloadMode.allCases) { m in tile(m) }
-                }
+        GlassSegmented(options: DownloadMode.allCases, selection: $options.mode, isAvailable: available) { $0.rawValue }
+            .help(videoAvailable ? options.mode.subtitle : "This link is audio only")
+        switch options.mode {
+        case .video, .videoOnly:
+            GlassMenuPicker(options: qualities, selection: $options.quality) { $0.label }
+                .help("Quality")
+            containerPicker
+        case .audio:
+            GlassMenuPicker(options: AudioFormat.allCases, selection: $options.audioFormat) {
+                $0 == .best ? "Original" : $0.rawValue.uppercased()
             }
+            .help("Format")
+            if options.audioFormat.isLossy {
+                GlassMenuPicker(options: AudioBitrate.allCases, selection: $options.audioBitrate) { $0.label }
+                    .help("Bitrate")
+            }
+        case .custom:
+            containerPicker
         }
     }
 
-    private func tile(_ m: DownloadMode) -> some View {
-        let selected = mode == m
-        let needsVideo = m == .video || m == .videoOnly
-        let enabled = (m != .custom || customAvailable) && (!needsVideo || videoAvailable)
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return Button {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { mode = m }
-        } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: m.symbol)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(Color.red))
-                    .frame(width: 40, height: 40)
-                    .glass(Circle(), tint: selected ? .white.opacity(0.25) : nil)
-                    .symbolEffect(.bounce, value: selected)
-                Text(m.rawValue)
-                    .font(.headline)
-                    .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                Text(needsVideo && !videoAvailable ? "This link is audio only"
-                     : m == .custom && !customAvailable ? "Fetch a link first to see its formats" : m.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.secondary))
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(shape)
+    private var containerPicker: some View {
+        GlassMenuPicker(options: VideoContainer.allCases, selection: $options.container) {
+            $0.rawValue.uppercased()
         }
-        .buttonStyle(.plain)
-        .glass(shape, tint: selected ? Color.red.opacity(0.8) : nil, interactive: true)
-        .scaleEffect(selected ? 1.0 : 0.98)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
+        .help("Container")
     }
-}
 
-// MARK: - Format options
-
-struct OptionsPanel: View {
-    @Binding var options: DownloadOptions
-    let info: MediaInfo?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Format")
-            Group {
-                switch options.mode {
-                case .video, .videoOnly: videoOptions
-                case .audio: audioOptions
-                case .custom: customOptions
-                }
-            }
-            .card()
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: options.mode)
+    private func available(_ mode: DownloadMode) -> Bool {
+        switch mode {
+        case .video, .videoOnly: return videoAvailable
+        case .custom: return customAvailable
+        case .audio: return true
         }
     }
 
@@ -84,96 +53,15 @@ struct OptionsPanel: View {
         let ceiling = VideoQuality.allCases.filter { $0 != .best && $0.rawValue >= top }.map(\.rawValue).min() ?? top
         return VideoQuality.allCases.filter { $0 == .best || $0.rawValue <= ceiling }
     }
-
-    private var videoOptions: some View {
-        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 16) {
-            GridRow {
-                label("Quality", "4k.tv")
-                GlassMenuPicker(options: qualities, selection: $options.quality, icon: "sparkles.tv") { $0.label }
-                    .frame(maxWidth: 260)
-            }
-            GridRow {
-                label("Container", "shippingbox")
-                GlassSegmented(options: VideoContainer.allCases, selection: $options.container) { $0.rawValue.uppercased() }
-            }
-            GridRow(alignment: .top) {
-                label("Compatibility", "checkmark.seal")
-                VStack(alignment: .leading, spacing: 6) {
-                    GlassChip(title: "Prefer H.264 / AAC", symbol: "play.rectangle", isOn: $options.preferH264)
-                    Text(options.preferH264
-                         ? "Plays everywhere (QuickTime, iPhone, Final Cut). YouTube only offers H.264 up to 1080p."
-                         : "Best quality may use VP9 or AV1, which QuickTime can't always play. MKV is the safest container for these.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if options.mode == .video {
-                GridRow {
-                    label("Audio", "speaker.wave.2")
-                    Text("Best audio track is merged automatically with ffmpeg.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private var audioOptions: some View {
-        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 16) {
-            GridRow {
-                label("Format", "music.note")
-                GlassSegmented(options: AudioFormat.allCases, selection: $options.audioFormat) {
-                    $0 == .best ? "Original" : $0.rawValue.uppercased()
-                }
-            }
-            GridRow {
-                label("Bitrate", "dial.medium")
-                GlassMenuPicker(options: AudioBitrate.allCases, selection: $options.audioBitrate, icon: "waveform") { $0.label }
-                    .frame(maxWidth: 220)
-                    .disabled(!options.audioFormat.isLossy)
-                    .opacity(options.audioFormat.isLossy ? 1 : 0.45)
-            }
-            GridRow {
-                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                Text(audioHint).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var audioHint: String {
-        switch options.audioFormat {
-        case .mp3: return "MP3 works on every device. 320 kbps is the highest MP3 bitrate."
-        case .m4a: return "AAC in M4A — great for Apple Music & iPhone. Often no re-encode needed."
-        case .opus: return "Opus is YouTube's native audio codec — smallest files, excellent quality."
-        case .flac: return "Lossless container. Note: YouTube's source audio is lossy, so this won't add quality."
-        case .wav: return "Uncompressed PCM — large files, ideal for editing in a DAW."
-        case .best: return "Keeps YouTube's original audio stream without re-encoding."
-        }
-    }
-
-    @ViewBuilder
-    private var customOptions: some View {
-        if let info, !info.formats.isEmpty {
-            FormatList(formats: info.formats, selection: $options.customFormatID, container: $options.container)
-        } else {
-            Text("Fetch a video to list its available formats.").foregroundStyle(.secondary)
-        }
-    }
-
-    private func label(_ text: String, _ symbol: String) -> some View {
-        Label(text, systemImage: symbol)
-            .fontWeight(.medium)
-            .frame(width: 130, alignment: .leading)
-    }
 }
 
 // MARK: - Custom format list
 
-private struct FormatList: View {
+struct FormatList: View {
     enum Filter: String, CaseIterable, Sendable { case all = "All", video = "Video", audio = "Audio" }
 
     let formats: [MediaFormat]
     @Binding var selection: String?
-    @Binding var container: VideoContainer
     @State private var filter: Filter = .all
 
     private var rows: [MediaFormat] {
@@ -200,11 +88,7 @@ private struct FormatList: View {
                 }
                 .padding(4)
             }
-            .frame(height: 300)
-            HStack(spacing: 12) {
-                Label("Merge into", systemImage: "shippingbox").fontWeight(.medium)
-                GlassSegmented(options: VideoContainer.allCases, selection: $container) { $0.rawValue.uppercased() }
-            }
+            .frame(minHeight: 74, maxHeight: 210)
         }
     }
 
@@ -213,18 +97,9 @@ private struct FormatList: View {
         return Button {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { selection = f.id }
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: f.hasVideo ? (f.hasAudio ? "film" : "video") : "waveform")
-                    .frame(width: 22)
-                Text(f.resolutionLabel).fontWeight(.semibold).frame(width: 80, alignment: .leading)
-                Text(f.kindLabel).frame(width: 100, alignment: .leading)
-                Text(f.ext.uppercased()).frame(width: 50, alignment: .leading)
-                Text(f.shortCodec).frame(minWidth: 90, alignment: .leading)
-                Spacer()
-                Text(f.filesize.map(formatBytes) ?? "—").monospacedDigit().frame(width: 80, alignment: .trailing)
-                Text(f.tbr.map { "\(Int($0)) kbps" } ?? "—").monospacedDigit().frame(width: 80, alignment: .trailing)
-                Text(f.id).font(.caption.monospaced()).frame(width: 44, alignment: .trailing)
-                    .foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
+            ViewThatFits(in: .horizontal) {
+                columns(f, selected: selected, detailed: true)
+                columns(f, selected: selected, detailed: false)   // narrow window
             }
             .font(.callout)
             .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -235,91 +110,112 @@ private struct FormatList: View {
         .buttonStyle(.plain)
         .glass(Capsule(), tint: selected ? Color.red.opacity(0.8) : nil, interactive: true)
     }
+
+    private func columns(_ f: MediaFormat, selected: Bool, detailed: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: f.hasVideo ? (f.hasAudio ? "film" : "video") : "waveform")
+                .frame(width: 22)
+            Text(f.resolutionLabel).fontWeight(.semibold).frame(width: detailed ? 80 : 66, alignment: .leading)
+            Text(f.kindLabel).lineLimit(1).frame(width: detailed ? 100 : 82, alignment: .leading)
+            Text(f.ext.uppercased()).frame(width: 50, alignment: .leading)
+            Text(f.shortCodec).lineLimit(1).frame(minWidth: detailed ? 90 : 40, alignment: .leading)
+            Spacer()
+            Text(f.filesize.map(formatBytes) ?? "—").monospacedDigit().frame(width: 80, alignment: .trailing)
+            if detailed {
+                Text(f.tbr.map { "\(Int($0)) kbps" } ?? "—").monospacedDigit().frame(width: 80, alignment: .trailing)
+                Text(f.id).font(.caption.monospaced()).frame(width: 44, alignment: .trailing)
+                    .foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
+            }
+        }
+    }
 }
 
 // MARK: - Extras
 
+/// Everything that isn't needed for every download; opens above the main controls.
 struct ExtrasPanel: View {
     @Binding var options: DownloadOptions
     /// SponsorBlock only has data for YouTube.
     var sponsorAvailable = true
-    @State private var expanded = false
+    /// Shows the yt-dlp command; nil while there is no link to build one for.
+    var showCommand: (() -> Void)?
 
     private var isVideo: Bool { options.mode != .audio }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { expanded.toggle() }
-            } label: {
-                HStack {
-                    SectionHeader(title: "Extras")
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                    Spacer()
-                    if !expanded {
-                        Text(activeSummary).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            GlassGroup(spacing: 8) {
+                FlowLayout(spacing: 8) {
+                    GlassChip(title: "Cover art", symbol: "photo", isOn: $options.embedThumbnail)
+                    GlassChip(title: "Metadata", symbol: "tag", isOn: $options.embedMetadata)
+                    GlassChip(title: "Chapters", symbol: "list.bullet.indent", isOn: $options.embedChapters)
+                        .disabled(!isVideo)
+                    GlassChip(title: "Skip sponsors", symbol: "forward.end", isOn: $options.sponsorBlock)
+                        .disabled(!sponsorAvailable)
+                        .help(sponsorAvailable ? "Cut sponsor segments using SponsorBlock" : "SponsorBlock only works for YouTube")
+                    GlassChip(title: "Subtitles", symbol: "captions.bubble", isOn: $options.subtitles)
+                        .disabled(!isVideo)
+                    GlassChip(title: "Trim", symbol: "scissors", isOn: $options.trimEnabled)
+                    if options.mode == .video || options.mode == .videoOnly {
+                        GlassChip(title: "Prefer H.264 / AAC", symbol: "play.rectangle", isOn: $options.preferH264)
                     }
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
 
-            if expanded {
-                VStack(alignment: .leading, spacing: 16) {
-                    GlassGroup(spacing: 10) {
-                        FlowLayout(spacing: 10) {
-                            GlassChip(title: "Cover art", symbol: "photo", isOn: $options.embedThumbnail)
-                            GlassChip(title: "Metadata", symbol: "tag", isOn: $options.embedMetadata)
-                            GlassChip(title: "Chapters", symbol: "list.bullet.indent", isOn: $options.embedChapters)
-                                .disabled(!isVideo)
-                            GlassChip(title: "Skip sponsors", symbol: "forward.end", isOn: $options.sponsorBlock)
-                                .disabled(!sponsorAvailable)
-                                .help(sponsorAvailable ? "Cut sponsor segments using SponsorBlock" : "SponsorBlock only works for YouTube")
-                            GlassChip(title: "Subtitles", symbol: "captions.bubble", isOn: $options.subtitles)
-                                .disabled(!isVideo)
-                            GlassChip(title: "Trim", symbol: "scissors", isOn: $options.trimEnabled)
-                        }
-                    }
-
-                    if options.subtitles && isVideo {
-                        HStack(spacing: 10) {
-                            Label("Languages", systemImage: "globe").fontWeight(.medium)
-                            GlassField(placeholder: "en.*", text: $options.subtitleLangs, width: 150)
-                                .help("Comma separated, regex allowed — e.g. en.*,es,fr")
-                            GlassChip(title: "Auto-generated", symbol: "wand.and.stars", isOn: $options.autoSubs)
-                        }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-
-                    if options.trimEnabled {
-                        HStack(spacing: 10) {
-                            Label("Section", systemImage: "timeline.selection").fontWeight(.medium)
-                            GlassField(placeholder: "Start", text: $options.trimStart, width: 100, monospaced: true)
-                            Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                            GlassField(placeholder: "End", text: $options.trimEnd, width: 100, monospaced: true)
-                            Text("HH:MM:SS").font(.caption).foregroundStyle(.secondary)
-                        }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
+            if options.subtitles && isVideo {
+                HStack(spacing: 10) {
+                    Label("Languages", systemImage: "globe").fontWeight(.medium)
+                    GlassField(placeholder: "en.*", text: $options.subtitleLangs, width: 150)
+                        .help("Comma separated, regex allowed — e.g. en.*,es,fr")
+                    GlassChip(title: "Auto-generated", symbol: "wand.and.stars", isOn: $options.autoSubs)
                 }
-                .card()
-                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
+
+            if options.trimEnabled {
+                HStack(spacing: 10) {
+                    Label("Section", systemImage: "timeline.selection").fontWeight(.medium)
+                    GlassField(placeholder: "Start", text: $options.trimStart, width: 100, monospaced: true)
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    GlassField(placeholder: "End", text: $options.trimEnd, width: 100, monospaced: true)
+                    Text("HH:MM:SS").font(.caption).foregroundStyle(.secondary)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(hint)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Show Command") { showCommand?() }
+                    .buttonStyle(.link)
+                    .fixedSize()
+                    .disabled(showCommand == nil)
+                    .help("Show the yt-dlp command that will run")
+            }
+            .font(.caption)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var activeSummary: String {
-        var parts: [String] = []
-        if options.embedThumbnail { parts.append("Artwork") }
-        if options.embedMetadata { parts.append("Metadata") }
-        if options.embedChapters && isVideo { parts.append("Chapters") }
-        if options.subtitles && isVideo { parts.append("Subtitles") }
-        if options.sponsorBlock { parts.append("SponsorBlock") }
-        if options.trimEnabled { parts.append("Trim \(options.trimStart)–\(options.trimEnd)") }
-        return parts.isEmpty ? "None" : parts.joined(separator: " · ")
+    private var hint: String {
+        switch options.mode {
+        case .custom: return "The container is used when separate video and audio streams are merged."
+        case .video, .videoOnly:
+            return options.preferH264
+                ? "H.264 plays everywhere (QuickTime, iPhone, Final Cut). YouTube only offers it up to 1080p."
+                : "Best quality may use VP9 or AV1, which QuickTime can't always play. MKV is the safest container for these."
+        case .audio:
+            switch options.audioFormat {
+            case .mp3: return "MP3 works on every device. 320 kbps is the highest MP3 bitrate."
+            case .m4a: return "AAC in M4A — great for Apple Music & iPhone. Often no re-encode needed."
+            case .opus: return "Opus is YouTube's native audio codec — smallest files, excellent quality."
+            case .flac: return "Lossless container. Most sites stream lossy audio, so this won't add quality."
+            case .wav: return "Uncompressed PCM — large files, ideal for editing in a DAW."
+            case .best: return "Keeps the site's original audio stream without re-encoding."
+            }
+        }
     }
 }
 
@@ -340,7 +236,7 @@ struct FlowLayout: Layout {
             var x = bounds.minX
             for i in row.indices {
                 let size = subviews[i].sizeThatFits(.unspecified)
-                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                subviews[i].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
             y += row.height + spacing

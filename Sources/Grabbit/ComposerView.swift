@@ -5,6 +5,7 @@ struct ComposerView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(DownloadManager.self) private var manager
     @Binding var showQueue: Bool
+    let stage: Stage
 
     @State private var urlText = ""
     @State private var info: MediaInfo?
@@ -14,6 +15,7 @@ struct ComposerView: View {
     @State private var options = DownloadOptions()
     @State private var clipboardSuggestion: String?
     @State private var showCommand = false
+    @State private var showExtras = false
     @State private var addedToast = false
     @State private var fetchTask: Task<Void, Never>?
     @State private var missingTools: [ToolInstaller.Tool] = []
@@ -52,69 +54,40 @@ struct ComposerView: View {
         return urlLooksValid && (options.mode != .custom || options.customFormatID != nil)
     }
 
+    /// Nothing pasted that we know anything about yet: the link field takes the middle of the window.
+    private var isEmpty: Bool { info == nil && !isFetching && !isBatch && errorText == nil }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                hero
-                updateBanner
-                if !missingTools.isEmpty { dependencyBanner }
-                urlBar
-                if urlHasPlaylist && !trimmedURL.contains("/playlist") { playlistToggle }
-                if let clipboardSuggestion, urlText.isEmpty { clipboardChip(clipboardSuggestion) }
-                if let errorText { errorBanner(errorText) }
-                if isFetching { loadingCard }
-                if isBatch {
-                    BatchCard(urls: batchURLs)
-                } else if let info, !isFetching {
-                    PreviewCard(info: info)
-                }
-                ModePicker(mode: $options.mode, customAvailable: !isBatch && info != nil && !(info?.isPlaylist ?? false),
-                           videoAvailable: !audioOnlySource)
-                OptionsPanel(options: $options, info: info)
-                ExtrasPanel(options: $options, sponsorAvailable: sponsorAvailable)
-                footer
+        VStack(spacing: 14) {
+            if isEmpty {
+                Spacer(minLength: 0)
+                if missingTools.isEmpty { hero }
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 12)
-            .padding(.bottom, 28)
-            .frame(maxWidth: 860)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollContentBackground(.hidden)
-        .mask {
-            // Fade content out as it scrolls up under the transparent title bar.
-            VStack(spacing: 0) {
-                Color.clear.frame(height: 26)
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 34)
-                Color.black
+            urlBar
+                .layoutPriority(2)
+            if urlHasPlaylist && !trimmedURL.contains("/playlist") { playlistToggle }
+            if let clipboardSuggestion, urlText.isEmpty { clipboardChip(clipboardSuggestion) }
+            updateBanner
+            if !missingTools.isEmpty { dependencyBanner }
+            if let errorText { errorBanner(errorText) }
+            if isBatch { BatchCard(urls: batchURLs) }
+            if !isEmpty, !isBatch, let image = stage.image, !stage.fillsWindow {
+                artwork(image)
+            } else {
+                Spacer(minLength: 0)
             }
-            .ignoresSafeArea()
+            sheet
+                .overlay(alignment: .top) { toast }
+                .layoutPriority(1)
         }
-        .overlay(alignment: .bottom) {
-            if let note = installer.updateNote {
-                Label(note, systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .glassBar(cornerRadius: 22)
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .task {
-                        try? await Task.sleep(for: .seconds(5))
-                        withAnimation { installer.updateNote = nil }
-                    }
-            } else if addedToast {
-                Label("Added to downloads", systemImage: "checkmark.circle.fill")
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .glassBar(cornerRadius: 22)
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: isEmpty)
+        .task(id: isBatch ? nil : info?.thumbnail) { await stage.show(isBatch ? nil : info?.thumbnail) }
         .onAppear {
             options = settings.lastOptions
             options.includePlaylist = false
             options.customFormatID = nil
+            if options.mode == .custom { options.mode = .video }   // needs a fetched link
             urlFocused = true
             checkClipboard()
             checkTools()
@@ -150,6 +123,19 @@ struct ComposerView: View {
     }
 
     // MARK: Sections
+
+    /// Portrait, square or small artwork (TikTok, Reels, album covers), whole, over its blurred copy.
+    private func artwork(_ image: NSImage) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 520, maxHeight: .infinity)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+    }
 
     private var hero: some View {
         HStack(spacing: 14) {
@@ -334,85 +320,136 @@ struct ComposerView: View {
         .card(padding: 14, tint: .orange.opacity(0.25))
     }
 
-    private var loadingCard: some View {
-        HStack(spacing: 18) {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.quaternary.opacity(0.6))
-                .frame(width: 240, height: 135)
-                .overlay(ProgressView())
-            VStack(alignment: .leading, spacing: 10) {
-                RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(height: 18)
-                RoundedRectangle(cornerRadius: 5).fill(.quaternary).frame(width: 180, height: 14)
-                Text("Fetching info…").font(.callout).foregroundStyle(.secondary)
-            }
+    /// Short confirmations, just above the sheet.
+    @ViewBuilder
+    private var toast: some View {
+        if let note = installer.updateNote {
+            Label(note, systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .glassBar(cornerRadius: 22)
+                .offset(y: -54)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task {
+                    try? await Task.sleep(for: .seconds(5))
+                    withAnimation { installer.updateNote = nil }
+                }
+        } else if addedToast {
+            Label("Added to downloads", systemImage: "checkmark.circle.fill")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .glassBar(cornerRadius: 22)
+                .offset(y: -54)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-        .card()
     }
 
-    private var footer: some View {
-        GlassGroup(spacing: 12) {
-            HStack(spacing: 12) {
-                Button {
-                    chooseFolder()
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .glass(Circle(), tint: .blue.opacity(0.85))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Save to").font(.caption).foregroundStyle(.secondary)
-                            Text(settings.outputDirectory.lastPathComponent).fontWeight(.medium)
-                        }
-                        Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.tertiary)
-                    }
-                    .padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6)
-                    .contentShape(Capsule())
+    /// What will be downloaded and how, floating over the artwork.
+    private var sheet: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if options.mode == .custom, let info, !info.formats.isEmpty {
+                FormatList(formats: info.formats, selection: $options.customFormatID)
+            }
+            if showExtras {
+                FittingScroll(maxHeight: 190) {
+                    ExtrasPanel(options: $options, sponsorAvailable: sponsorAvailable,
+                                showCommand: urlLooksValid || isBatch ? { showCommand = true } : nil)
                 }
-                .buttonStyle(.plain)
-                .glass(Capsule(), interactive: true)
-                .help(settings.outputDirectory.path)
-                .contextMenu {
-                    Button("Show in Finder") { NSWorkspace.shared.open(settings.outputDirectory) }
-                    Button("Choose Folder…") { chooseFolder() }
-                }
-
-                Button { showCommand = true } label: {
-                    Image(systemName: "terminal")
-                        .frame(width: 22, height: 22)
-                }
-                .glassCircleButton()
-                .controlSize(.large)
-                .disabled(!urlLooksValid && !isBatch)
-                .help("Show the yt-dlp command that will run")
-
-                Spacer()
-
+                .transition(.opacity)
+            }
+            HStack(spacing: 18) {
+                headline
+                Spacer(minLength: 0)
                 if !isBatch, let size = info?.estimatedSize(for: effectiveOptions) {
-                    Label("≈ \(formatBytes(size))", systemImage: "internaldrive")
+                    Text("≈ \(formatBytes(size))")
                         .font(.callout.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .fixedSize()
                         .contentTransition(.numericText())
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .glass(Capsule())
                         .help("Estimated file size, based on the sizes the site reports")
                         .animation(.snappy, value: size)
                 }
-
-                Button(action: startDownload) {
-                    Label(downloadButtonTitle, systemImage: "arrow.down.circle.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                }
-                .prominentGlassButton()
-                .buttonBorderShape(.capsule)
-                .controlSize(.extraLarge)
-                .keyboardShortcut(.return, modifiers: [.command])
-                .disabled(!canDownload)
-                .help("Start download (⌘↩)")
+                downloadButton
+            }
+            FlowLayout(spacing: 6) {
+                QuickOptions(options: $options, info: info,
+                             customAvailable: !isBatch && info != nil && !(info?.isPlaylist ?? false),
+                             videoAvailable: !audioOnlySource)
+                GlassChip(title: "Extras", symbol: "slider.horizontal.3", isOn: $showExtras)
+                    .help("Cover art, subtitles, trimming and more")
+                folderButton
             }
         }
-        .padding(.top, 4)
+        .padding(20)
+        .pane()
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: options.mode)
+    }
+
+    @ViewBuilder
+    private var headline: some View {
+        if isBatch {
+            Text("\(batchURLs.count) links").font(.title2.weight(.bold))
+        } else if isFetching {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Fetching info…").font(.title3).foregroundStyle(.secondary)
+            }
+        } else if let info {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    SiteBadge(link: info.pageURL)
+                    Text(details(info)).lineLimit(1)
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                Text(info.title)
+                    .font(.title2.weight(.bold))
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+            }
+        } else {
+            Text("Choose a format, then paste a link").font(.title3).foregroundStyle(.secondary)
+        }
+    }
+
+    private func details(_ info: MediaInfo) -> String {
+        var parts: [String] = []
+        if let uploader = info.uploader { parts.append(uploader) }
+        if info.isPlaylist { parts.append("\(info.entryCount) items") }
+        if let duration = info.durationText { parts.append(duration) }
+        if let top = info.availableHeights.first { parts.append("Up to \(String(top))p") }
+        if let views = info.viewCount { parts.append(views.formatted(.number.notation(.compactName)) + " views") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var folderButton: some View {
+        Button { chooseFolder() } label: {
+            Label(settings.outputDirectory.lastPathComponent, systemImage: "folder")
+                .font(.callout.weight(.medium))
+                .lineLimit(1)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glass(Capsule(), interactive: true)
+        .help("Save to \(settings.outputDirectory.path)")
+        .contextMenu {
+            Button("Show in Finder") { NSWorkspace.shared.open(settings.outputDirectory) }
+            Button("Choose Folder…") { chooseFolder() }
+        }
+    }
+
+    private var downloadButton: some View {
+        Button(action: startDownload) {
+            Label(downloadButtonTitle, systemImage: "arrow.down.circle.fill")
+                .font(.headline)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+        }
+        .prominentGlassButton()
+        .fixedSize()
+        .keyboardShortcut(.return, modifiers: [.command])
+        .disabled(!canDownload)
+        .help("Start download (⌘↩)")
     }
 
     private var downloadButtonTitle: String {
@@ -520,6 +557,8 @@ struct ComposerView: View {
             errorText = nil
             isFetching = false
             options.includePlaylist = false
+            options.customFormatID = nil
+            if options.mode == .custom { options.mode = .video }
         }
         urlFocused = true
     }
@@ -614,83 +653,6 @@ struct ComposerView: View {
               s.count < 500, !s.contains(where: \.isWhitespace), MediaSite.match(s) != nil
         else { return }
         withAnimation { clipboardSuggestion = s }
-    }
-}
-
-// MARK: - Preview card
-
-struct PreviewCard: View {
-    let info: MediaInfo
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 18) {
-            AsyncImage(url: info.thumbnail) { phase in
-                switch phase {
-                case .success(let img):
-                    // Portrait and square artwork (TikTok, Reels, album covers) sits whole over a blurred fill.
-                    ZStack {
-                        img.resizable().aspectRatio(contentMode: .fill)
-                            .frame(width: 240, height: 135).blur(radius: 18).opacity(0.8).clipped()
-                        img.resizable().aspectRatio(contentMode: .fit)
-                    }
-                default:
-                    Rectangle().fill(.quaternary)
-                        .overlay(Image(systemName: info.isAudioOnly ? "waveform" : "photo").foregroundStyle(.tertiary))
-                }
-            }
-            .frame(width: 240, height: 135)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(alignment: .bottomTrailing) {
-                if let d = info.durationText {
-                    Text(d)
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 5))
-                        .padding(6)
-                }
-            }
-            .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    SiteBadge(link: info.pageURL)
-                    if info.isPlaylist {
-                        Label("\(info.entryCount) items", systemImage: "list.bullet.rectangle")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(.red.gradient, in: Capsule())
-                    }
-                }
-                Text(info.title)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(3)
-                    .textSelection(.enabled)
-                if let up = info.uploader {
-                    Label(up, systemImage: "person.crop.circle").foregroundStyle(.secondary)
-                }
-                HStack(spacing: 14) {
-                    if let views = info.viewCount {
-                        Label(views.formatted(.number.notation(.compactName)) + " views", systemImage: "eye")
-                    }
-                    if info.isAudioOnly {
-                        Label("Audio", systemImage: "waveform")
-                    }
-                    if let top = info.availableHeights.first {
-                        Label("Up to \(String(top))p", systemImage: "sparkles.tv")
-                    }
-                    if !info.formats.isEmpty {
-                        Label("\(info.formats.count) formats", systemImage: "square.stack.3d.up")
-                    }
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .card()
-        .transition(.opacity.combined(with: .scale(scale: 0.98)))
     }
 }
 
