@@ -158,29 +158,20 @@ struct QueueView: View {
     }
 
     private var actionsMenu: some View {
-        Menu {
-            Button("Play All") { play(from: nil) }.disabled(playable.isEmpty)
-            Divider()
-            Button("Retry Failed") { manager.retryFailed() }
-                .disabled(!manager.items.contains { $0.status.needsAttention })
-            Button("Clear Finished") { withAnimation { manager.clearFinished() } }
-                .disabled(!manager.items.contains { $0.status.isDone })
-            Divider()
-            Button("Cancel All", role: .destructive) { manager.cancelAll() }
-                .disabled(manager.pendingCount == 0)
-        } label: {
+        DropdownButton(name: "More", sections: {
+            [[.init(title: "Play All", symbol: "play.fill", isEnabled: !playable.isEmpty) { play(from: nil) }],
+             [.init(title: "Retry Failed", symbol: "arrow.clockwise",
+                    isEnabled: manager.items.contains { $0.status.needsAttention || $0.missed > 0 }) { manager.retryFailed() },
+              .init(title: "Clear Finished", symbol: "checkmark.circle",
+                    isEnabled: manager.items.contains { $0.status.isDone }) { withAnimation { manager.clearFinished() } }],
+             [.init(title: "Cancel All", symbol: "xmark", isDestructive: true, isEnabled: manager.pendingCount > 0) { manager.cancelAll() }]]
+        }) {
             Image(systemName: "ellipsis")
                 .font(.system(size: 11.5, weight: .semibold))
                 .frame(width: 30, height: 30)
                 .contentShape(Circle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .glass(Circle(), interactive: true)
-        .fixedSize()
-        .help("More")
-        .accessibilityLabel("More")
     }
 
     // MARK: List
@@ -339,17 +330,14 @@ private struct BatchRow: View {
                 .buttonStyle(.plain)
                 .help(isOpen ? "Hide links" : "Show links")
                 .accessibilityLabel(isOpen ? "Hide links" : "Show links")
-                Menu { menuItems } label: {
+                DropdownButton(name: "More for these links", sections: { menuSections }) {
                     Image(systemName: "ellipsis")
                         .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(width: 24, height: 28).contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("More")
-                .accessibilityLabel("More for these links")
             }
             .padding(8)
-            .contextMenu { menuItems }
+            .contextMenu { ContextMenuItems(sections: menuSections) }
             if isPending {
                 GlassProgressBar(value: items.reduce(0) { $0 + ($1.status.isDone ? 1 : $1.fraction) } / Double(items.count), tint: .red)
                     .padding(.horizontal, 8).padding(.bottom, 4)
@@ -379,24 +367,22 @@ private struct BatchRow: View {
         return failed > 0 ? "\(failed) with problems" : "Pasted together"
     }
 
-    @ViewBuilder
-    private var menuItems: some View {
-        if let firstTrack { Button("Play") { play(firstTrack) } }
+    private var menuSections: [[Dropdown.Item]] {
+        var first: [Dropdown.Item] = []
+        if let firstTrack { first.append(.init(title: "Play", symbol: "play.fill") { play(firstTrack) }) }
         if failed > 0 {
-            Button("Retry the Ones with Problems") {
+            first.append(.init(title: "Retry Failed", symbol: "arrow.clockwise") {
                 items.filter { $0.status.needsAttention || $0.missed > 0 }.forEach(manager.retry)
-            }
+            })
         }
-        Button("Copy Links") {
+        first.append(.init(title: "Copy Links", symbol: "link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(items.map(\.url).joined(separator: "\n"), forType: .string)
-        }
-        Divider()
-        if isPending {
-            Button("Cancel the Rest", role: .destructive) { items.filter { !$0.status.isDone }.forEach(manager.cancel) }
-        } else {
-            Button("Remove from List") { items.forEach(manager.remove) }
-        }
+        })
+        let last: Dropdown.Item = isPending
+            ? .init(title: "Cancel the Rest", symbol: "xmark", isDestructive: true) { items.filter { !$0.status.isDone }.forEach(manager.cancel) }
+            : .init(title: "Remove from List", symbol: "minus.circle") { items.forEach(manager.remove) }
+        return [first, [last]]
     }
 }
 
@@ -442,7 +428,7 @@ struct DownloadRow: View {
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .animation(.easeOut(duration: 0.15), value: hovering)
         .onHover { hovering = $0 }
-        .contextMenu { menuItems }
+        .contextMenu { ContextMenuItems(sections: menuSections) }
         .sheet(isPresented: $showLog) { LogSheet(item: item) }
         .onTapGesture(count: 2) { playOrPause() }
         .onDrag {
@@ -577,19 +563,13 @@ struct DownloadRow: View {
             }
             .rotationEffect(.degrees(showTracks ? 90 : 0))
         }
-        Menu { menuItems } label: {
+        DropdownButton(name: "More for \(item.title)", sections: { menuSections }) {
             Image(systemName: "ellipsis")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 24, height: 28)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("More")
-        .accessibilityLabel("More for \(item.title)")
     }
 
     private func plainButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -659,41 +639,48 @@ struct DownloadRow: View {
         .disabled(!there)
     }
 
-    @ViewBuilder
-    private var menuItems: some View {
+    private var menuSections: [[Dropdown.Item]] {
+        var file: [Dropdown.Item] = []
         if canPlay {
-            Button(isCurrent && player.isPlaying ? "Pause" : "Play") { playOrPause() }
-            Button("Open in Default App") {
-                if isCurrent { player.pause() }   // don't play the same file twice
-                files.forEach { NSWorkspace.shared.open($0) }
-            }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(files) }
-            Divider()
+            let playing = isCurrent && player.isPlaying
+            file = [
+                .init(title: playing ? "Pause" : "Play", symbol: playing ? "pause.fill" : "play.fill", action: playOrPause),
+                .init(title: "Open in Default App", symbol: "arrow.up.forward.app") {
+                    if isCurrent { player.pause() }   // don't play the same file twice
+                    files.forEach { NSWorkspace.shared.open($0) }
+                },
+                .init(title: "Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting(files) },
+            ]
         }
-        Button("Copy Link") {
+        var link: [Dropdown.Item] = [.init(title: "Copy Link", symbol: "link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(item.url, forType: .string)
+        }]
+        if let page = URL(string: item.url) {
+            link.append(.init(title: "Open Web Page", symbol: "safari") { NSWorkspace.shared.open(page) })
         }
-        if let page = URL(string: item.url) { Button("Open Web Page") { NSWorkspace.shared.open(page) } }
-        Button("Show Log…") { showLog = true }
-        Divider()
+        // Logs only last until the app quits.
+        link.append(.init(title: "Show Log…", symbol: "text.alignleft", isEnabled: !item.log.isEmpty) { showLog = true })
+
+        var state: [Dropdown.Item]
         if item.status.isDone {
-            Button(isFinished ? "Download Again" : "Retry") { manager.retry(item) }
-            Button("Remove from List") { manager.remove(item) }
+            state = [
+                .init(title: isFinished ? "Download Again" : "Retry", symbol: "arrow.clockwise") { manager.retry(item) },
+                .init(title: "Remove from List", symbol: "minus.circle") { manager.remove(item) },
+            ]
             if canPlay {
-                Button("Move to Trash", role: .destructive) {
+                state.append(.init(title: "Move to Trash", symbol: "trash", isDestructive: true) {
                     let doomed = files
                     manager.remove(item)
                     NSWorkspace.shared.recycle(doomed)
-                }
+                })
             }
+        } else if item.isLive {
+            state = [.init(title: "Stop and Save", symbol: "stop.circle") { manager.cancel(item) }]
         } else {
-            if item.isLive {
-                Button("Stop and Save") { manager.cancel(item) }
-            } else {
-                Button("Cancel Download", role: .destructive) { manager.cancel(item) }
-            }
+            state = [.init(title: "Cancel Download", symbol: "xmark", isDestructive: true) { manager.cancel(item) }]
         }
+        return [file, link, state]
     }
 
     // MARK: Text

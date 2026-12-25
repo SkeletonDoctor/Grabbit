@@ -99,24 +99,17 @@ struct NowPlayingView: View {
     }
 
     private func moreMenu(_ track: Track) -> some View {
-        Menu {
-            Button("Open in Default App") { player.openInDefaultApp() }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([track.url]) }
-            Divider()
-            Button("Stop") { withAnimation { player.stop() } }
-        } label: {
+        DropdownButton(name: "More", sections: {
+            [[.init(title: "Open in Default App", symbol: "arrow.up.forward.app") { player.openInDefaultApp() },
+              .init(title: "Show in Finder", symbol: "folder") { NSWorkspace.shared.activateFileViewerSelecting([track.url]) }],
+             [.init(title: "Stop", symbol: "stop.fill") { withAnimation { player.stop() } }]]
+        }) {
             Image(systemName: "ellipsis")
                 .font(.caption.weight(.semibold))
                 .frame(width: 28, height: 28)
                 .contentShape(Circle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .glass(Circle(), interactive: true)
-        .fixedSize()
-        .help("More")
-        .accessibilityLabel("More")
     }
 
     // MARK: Up Next

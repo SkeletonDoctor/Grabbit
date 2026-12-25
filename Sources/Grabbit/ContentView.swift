@@ -7,6 +7,7 @@ struct ContentView: View {
     @State private var showQueue = true
     @State private var tab = SidebarTab.downloads
     @State private var stage = Stage()
+    @State private var dropdown = Dropdown()
 
     enum SidebarTab: String, CaseIterable { case downloads = "Downloads", nowPlaying = "Now Playing" }
 
@@ -37,7 +38,9 @@ struct ContentView: View {
             }
             .ignoresSafeArea()
         }
+        .dropdownHost(dropdown)
         .hiddenToolbarBackground()
+        .onChange(of: showQueue) { dropdown.close() }
         .onChange(of: player.url) { _, url in
             // Video has to be seen; music gets the small player under the downloads.
             guard url != nil else { return }
